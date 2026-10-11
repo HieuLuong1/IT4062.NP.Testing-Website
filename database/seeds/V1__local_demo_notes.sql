@@ -1,0 +1,3 @@
+-- Ghi chú: chỉ tạo dữ liệu demo qua seed script được nhóm thống nhất.
+-- Không đưa tài khoản thật, CCCD, email cá nhân hoặc câu hỏi/đề thi có bản quyền vào repository.
+-- TODO: thêm subject, admin local và câu hỏi mẫu; mật khẩu phải được hash đúng cách.
