@@ -1,7 +1,7 @@
 CREATE TABLE users (
     id BIGSERIAL PRIMARY KEY,
-    username VARCHAR(100) NOT NULL UNIQUE,
-    email VARCHAR(255) UNIQUE,
+    username VARCHAR(100) NOT NULL UNIQUE, 
+    fullname VARCHAR(255) NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
     role VARCHAR(20) NOT NULL CHECK (role IN ('ADMIN', 'TEACHER', 'STUDENT')),
     is_locked BOOLEAN NOT NULL DEFAULT FALSE,
@@ -9,123 +9,145 @@ CREATE TABLE users (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE subjects (
+CREATE TABLE teachers (
+    teacherid BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    major VARCHAR(100),
+    department VARCHAR(100)
+);
+
+CREATE TABLE students (
+    studentid BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    major VARCHAR(100),
+    year_of_study INTEGER
+);
+
+CREATE TABLE courses (
     id BIGSERIAL PRIMARY KEY,
     code VARCHAR(50) NOT NULL UNIQUE,
     name VARCHAR(255) NOT NULL
 );
 
+CREATE TABLE teacher_courses (
+    teacher_id BIGINT NOT NULL REFERENCES teachers(teacherid) ON DELETE CASCADE,
+    course_id BIGINT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    PRIMARY KEY (teacher_id, course_id)
+);
+
 CREATE TABLE questions (
     id BIGSERIAL PRIMARY KEY,
-    code VARCHAR(50) NOT NULL UNIQUE,
-    subject_id BIGINT NOT NULL REFERENCES subjects(id),
-    author_id BIGINT NOT NULL REFERENCES users(id),
-    question_type VARCHAR(30) NOT NULL CHECK (question_type IN ('SINGLE_CHOICE','TRUE_FALSE','SHORT_ANSWER')),
-    difficulty VARCHAR(30) NOT NULL CHECK (difficulty IN ('RECOGNIZE','UNDERSTAND','APPLY','ADVANCED')),
+    questiontype VARCHAR(20) NOT NULL CHECK (questiontype IN ('MULTIPLE_CHOICE', 'TRUE_FALSE', 'SHORT_ANSWER')),
     content TEXT NOT NULL,
-    correct_short_answer TEXT,
-    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    difficulty INT NOT NULL CHECK (difficulty >= 1 AND difficulty <= 4),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    belong_to_course BIGINT REFERENCES courses(id) ON DELETE SET NULL, 
+    created_by_teacher BIGINT REFERENCES teachers(teacherid) ON DELETE SET NULL
 );
 
 CREATE TABLE question_options (
-    id BIGSERIAL PRIMARY KEY,
+    id BIGSERIAL PRIMARY KEY UNIQUE,
     question_id BIGINT NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
-    option_key VARCHAR(10) NOT NULL,
     content TEXT NOT NULL,
-    is_correct BOOLEAN NOT NULL DEFAULT FALSE,
-    UNIQUE(question_id, option_key)
+    is_correct BOOLEAN NOT NULL DEFAULT FALSE
 );
 
-CREATE TABLE exams (
-    id BIGSERIAL PRIMARY KEY,
-    code VARCHAR(50) NOT NULL UNIQUE,
-    title VARCHAR(255) NOT NULL,
-    subject_id BIGINT NOT NULL REFERENCES subjects(id),
-    owner_teacher_id BIGINT NOT NULL REFERENCES users(id),
-    question_count INTEGER NOT NULL CHECK (question_count > 0),
-    duration_minutes INTEGER NOT NULL CHECK (duration_minutes > 0),
-    scheduled_start TIMESTAMPTZ,
-    scheduled_end TIMESTAMPTZ,
-    status VARCHAR(20) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT','PUBLISHED','IN_PROGRESS','CLOSED')),
-    source_exam_id BIGINT REFERENCES exams(id),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE exam_questions (
-    exam_id BIGINT NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
-    question_id BIGINT NOT NULL REFERENCES questions(id),
-    position INTEGER NOT NULL,
-    points NUMERIC(7,2) NOT NULL DEFAULT 1 CHECK (points >= 0),
-    PRIMARY KEY (exam_id, question_id),
-    UNIQUE (exam_id, position)
+CREATE TABLE question_short_answers (
+    id BIGSERIAL PRIMARY KEY UNIQUE,
+    question_id BIGINT NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+    answer_text TEXT NOT NULL
 );
 
 CREATE TABLE exam_rooms (
     id BIGSERIAL PRIMARY KEY,
     room_code CHAR(6) NOT NULL UNIQUE,
     name VARCHAR(255) NOT NULL,
-    subject_id BIGINT NOT NULL REFERENCES subjects(id),
     term_name VARCHAR(100),
     mode VARCHAR(20) NOT NULL CHECK (mode IN ('REAL','PRACTICE')),
     visibility VARCHAR(20) NOT NULL CHECK (visibility IN ('PRIVATE','PUBLIC')),
-    owner_teacher_id BIGINT NOT NULL REFERENCES users(id),
-    room_password_hash VARCHAR(255),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE room_exam_sessions (
-    id BIGSERIAL PRIMARY KEY,
-    room_id BIGINT NOT NULL REFERENCES exam_rooms(id),
-    exam_id BIGINT NOT NULL REFERENCES exams(id),
-    session_name VARCHAR(100) NOT NULL,
-    scheduled_start TIMESTAMPTZ NOT NULL,
-    scheduled_end TIMESTAMPTZ NOT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'SCHEDULED' CHECK (status IN ('SCHEDULED','IN_PROGRESS','FINISHED','CANCELLED')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CHECK (scheduled_end > scheduled_start)
+    belong_to_course BIGINT REFERENCES courses(id) ON DELETE SET NULL
 );
 
-CREATE TABLE room_members (
+CREATE TABLE teacher_manage_rooms (
+    teacher_id BIGINT NOT NULL REFERENCES teachers(teacherid) ON DELETE CASCADE,
     room_id BIGINT NOT NULL REFERENCES exam_rooms(id) ON DELETE CASCADE,
-    student_id BIGINT NOT NULL REFERENCES users(id),
-    invited_by BIGINT REFERENCES users(id),
-    joined_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
-    PRIMARY KEY (room_id, student_id)
+    PRIMARY KEY (teacher_id, room_id)
+);
+
+CREATE TABLE user_join_rooms (
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    room_id BIGINT NOT NULL REFERENCES exam_rooms(id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, room_id)
+);
+
+CREATE TABLE exams (
+    id BIGSERIAL PRIMARY KEY,
+    status BIGINT NOT NULL CHECK (status IN (0, 1, 2)), -- 0: Draft, 1: Published, 2: Archived
+    title VARCHAR(255) NOT NULL,
+    created_by BIGINT REFERENCES teachers(teacherid) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    duration_minutes INTEGER NOT NULL CHECK (duration_minutes > 0),
+    question_count INTEGER NOT NULL CHECK (question_count >= 0)
+);
+
+CREATE TABLE sessions_in_rooms (
+    id BIGSERIAL NOT NULL PRIMARY KEY, 
+    start_time TIMESTAMPTZ NOT NULL,
+    end_time TIMESTAMPTZ NOT NULL,
+    session_name VARCHAR(255) NOT NULL,
+    status BIGINT NOT NULL CHECK (status IN (0, 1, 2)), -- 0: Scheduled, 1: Active, 2: Completed
+    belong_to_room BIGINT NOT NULL REFERENCES exam_rooms(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    have_exam BIGINT REFERENCES exams(id) ON DELETE SET NULL
+);
+
+CREATE TABLE exam_questions (
+    exam_id BIGINT NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+    question_id BIGINT NOT NULL REFERENCES questions(id),
+    PRIMARY KEY (exam_id, question_id)
 );
 
 CREATE TABLE attempts (
     id BIGSERIAL PRIMARY KEY,
-    session_id BIGINT NOT NULL REFERENCES room_exam_sessions(id),
-    student_id BIGINT NOT NULL REFERENCES users(id),
-    started_at TIMESTAMPTZ,
-    deadline_at TIMESTAMPTZ,
-    submitted_at TIMESTAMPTZ,
-    status VARCHAR(20) NOT NULL DEFAULT 'NOT_STARTED' CHECK (status IN ('NOT_STARTED','IN_PROGRESS','SUBMITTED','TIMED_OUT','CANCELLED')),
-    score NUMERIC(8,2),
-    violation_count INTEGER NOT NULL DEFAULT 0 CHECK (violation_count >= 0),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(session_id, student_id)
+    start_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    end_at TIMESTAMPTZ,
+    score NUMERIC(5, 2),
+    status BIGINT NOT NULL CHECK (status IN (0, 1, 2)), -- 0: In Progress, 1: Completed, 2: Abandoned
+    violation_count BIGINT NOT NULL DEFAULT 0,
+    user_work BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    belong_to_session BIGINT NOT NULL REFERENCES sessions_in_rooms(id) ON DELETE CASCADE
 );
 
-CREATE TABLE attempt_answers (
+CREATE TABLE special_event (
+    id BIGSERIAL PRIMARY KEY,
+    occured_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    event_type VARCHAR(100) NOT NULL,
+    details JSONB NOT NULL DEFAULT '{}'::jsonb,
+    belong_to_attempt BIGINT NOT NULL REFERENCES attempts(id) ON DELETE CASCADE
+);
+
+CREATE TABLE attempt_question (
+    id BIGSERIAL NOT NULL PRIMARY KEY, 
     attempt_id BIGINT NOT NULL REFERENCES attempts(id) ON DELETE CASCADE,
     question_id BIGINT NOT NULL REFERENCES questions(id),
-    answer_json JSONB NOT NULL,
-    revision INTEGER NOT NULL DEFAULT 1,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (attempt_id, question_id)
+    UNIQUE(attempt_id, question_id)
 );
 
-CREATE TABLE violations (
+CREATE TABLE answers (
     id BIGSERIAL PRIMARY KEY,
-    attempt_id BIGINT NOT NULL REFERENCES attempts(id),
-    event_type VARCHAR(80) NOT NULL,
-    details JSONB NOT NULL DEFAULT '{}'::jsonb,
-    recorded_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    answer_text TEXT,
+    score NUMERIC(5, 2),
+    is_correct BOOLEAN,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    belong_to_attempt_question BIGINT NOT NULL REFERENCES attempt_question(id) ON DELETE CASCADE
+);
+
+CREATE TABLE answer_options (
+    answer_id BIGINT NOT NULL REFERENCES answers(id) ON DELETE CASCADE,
+    option_id BIGINT NOT NULL REFERENCES question_options(id) ON DELETE CASCADE,
+    PRIMARY KEY (answer_id, option_id)
 );
 
 CREATE TABLE activity_logs (
@@ -138,9 +160,3 @@ CREATE TABLE activity_logs (
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX idx_questions_subject_type_difficulty ON questions(subject_id, question_type, difficulty);
-CREATE INDEX idx_exams_owner_status ON exams(owner_teacher_id, status);
-CREATE INDEX idx_room_sessions_room_status ON room_exam_sessions(room_id, status);
-CREATE INDEX idx_attempts_student ON attempts(student_id, created_at DESC);
-CREATE INDEX idx_violations_attempt ON violations(attempt_id, recorded_at);
-CREATE INDEX idx_activity_logs_created ON activity_logs(created_at DESC);
