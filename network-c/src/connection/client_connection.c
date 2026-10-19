@@ -1,75 +1,102 @@
+/**
+ * @file client_connection.c
+ * @brief Xử lý cơ chế Vào/Ra (I/O) socket cho từng Client theo mô hình I/O Multiplexing (select).
+ * @author Luong Quy Hieu (MSSV: 20235711)
+ * @details 
+ * - Hiện thực cơ chế gửi dòng dữ liệu TCP an toàn (send_all) chống nghẽn / partial send.
+ * - Hiện thực hàm xử lý sự kiện I/O đơn lẻ (handle_client_io) khi vòng lặp select() 
+ *   ở server phát hiện socket có dữ liệu sẵn sàng để đọc.
+ */
+
 #include "soictest/connection.h"
-#include "soictest/message.h"
-#include "soictest/message_dispatcher.h"
-#include <json-c/json.h>
+
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
 #include <unistd.h>
+#include <errno.h>
+#include <sys/socket.h>
 
-static int send_all(int fd, const char *data, size_t length) {
-    size_t sent = 0;
-    while (sent < length) {
-        ssize_t n = send(fd, data + sent, length - sent, MSG_NOSIGNAL);
-        if (n <= 0) return -1;
-        sent += (size_t)n;
-    }
-    return 0;
-}
+#define BUFFER_SIZE 4096
 
-static int process_line(int fd, char *line, size_t length) {
-    struct json_object *request = parse_client_message(line, length);
-    struct json_object *response;
-    const char *json;
-    size_t json_length;
-    int result;
+/**
+ * @brief Gửi dữ liệu ra socket TCP (Output I/O), đảm bảo truyền tải đủ 100% số byte mong muốn.
+ * @details TCP là giao thức hướng luồng (byte-stream), một lần gọi send() có thể chỉ gửi được 
+ *          một phần dữ liệu (partial send) do bộ đệm mạng bị đầy. Hàm này sử dụng vòng lặp
+ *          để gửi liên tục cho đến khi hết độ dài yêu cầu.
+ * 
+ * @param[in] socketFd File descriptor của socket TCP đích.
+ * @param[in] data Bộ đệm chứa chuỗi dữ liệu nhị phân/ký tự cần gửi.
+ * @param[in] length Tổng số byte bắt buộc phải gửi thành công.
+ * @return ssize_t Tổng số byte thực tế đã gửi thành công, hoặc -1 nếu gặp lỗi socket/ngắt kết nối.
+ */
+ssize_t send_all(int socketFd, const char *data, size_t length) {
+    /* Bước 1: Khởi tạo biến đếm số byte đã gửi thành công */
+    size_t totalSent = 0;
 
-    if (!request) {
-        json = "{\"version\":1,\"type\":\"ERROR\",\"code\":\"INVALID_JSON\"}";
-        return send_all(fd, json, strlen(json)) || send_all(fd, "\n", 1) ? -1 : 0;
-    }
-    response = dispatch_client_message(request);
-    json_object_put(request);
-    if (!response) return -1;
-    json = json_object_to_json_string_ext(response, JSON_C_TO_STRING_PLAIN);
-    json_length = strlen(json);
-    result = send_all(fd, json, json_length);
-    if (result == 0) result = send_all(fd, "\n", 1);
-    json_object_put(response);
-    return result;
-}
+    /* Bước 2: Vòng lặp truyền dữ liệu đến khi đủ số lượng yêu cầu */
+    while (totalSent < length) {
+        /* Bước 2.1: Gọi hàm send dịch chuyển con trỏ theo số byte đã gửi */
+        ssize_t bytesSent = send(socketFd, data + totalSent, length - totalSent, 0);
 
-void *handle_client_connection(void *client_fd_pointer) {
-    int fd = *(int *)client_fd_pointer;
-    char buffer[SOICTEST_MAX_MESSAGE_BYTES + 1];
-    size_t used = 0;
-    char incoming[4096];
-    free(client_fd_pointer);
-
-    printf("TCP client connected (fd=%d)\n", fd);
-    for (;;) {
-        ssize_t count = recv(fd, incoming, sizeof(incoming), 0);
-        if (count == 0) break;
-        if (count < 0) break;
-        for (ssize_t i = 0; i < count; i++) {
-            char ch = incoming[i];
-            if (ch == '\n') {
-                if (used > 0 && buffer[used - 1] == '\r') used--;
-                if (process_line(fd, buffer, used) != 0) { close(fd); return NULL; }
-                used = 0;
-            } else {
-                if (used >= SOICTEST_MAX_MESSAGE_BYTES) {
-                    const char *error = "{\"version\":1,\"type\":\"ERROR\",\"code\":\"MESSAGE_TOO_LARGE\"}\n";
-                    (void)send_all(fd, error, strlen(error));
-                    close(fd);
-                    return NULL;
-                }
-                buffer[used++] = ch;
+        /* Bước 2.2: Kiểm tra và xử lý lỗi mạng */
+        if (bytesSent < 0) {
+            if (errno == EINTR) {
+                continue; /* Bị ngắt bởi tín hiệu hệ thống, thử gửi lại */
             }
+            return -1; /* Lỗi socket nghiêm trọng */
         }
+        if (bytesSent == 0) {
+            return -1; /* Phía đối tác đã chủ động đóng kết nối */
+        }
+
+        /* Bước 2.3: Tích lũy số byte vừa gửi thành công */
+        totalSent += (size_t)bytesSent;
     }
-    close(fd);
-    printf("TCP client disconnected (fd=%d)\n", fd);
-    return NULL;
+
+    /* Bước 3: Hoàn tất truyền và trả về tổng số byte đã gửi */
+    return (ssize_t)totalSent;
+}
+
+/**
+ * @brief Xử lý một lượt sự kiện Vào/Ra (I/O) khi vòng lặp select() thông báo socket có dữ liệu.
+ * @details Không sử dụng vòng lặp vô tận (non-blocking event-driven):
+ *          Hàm chỉ thực hiện đúng một lần đọc (recv) dữ liệu vào và phản hồi kết quả ra mạng.
+ * 
+ * @param[in] clientSocket File descriptor của Client phát sinh sự kiện đọc.
+ * @return int 0 nếu thành công, -1 nếu ngắt kết nối hoặc gặp lỗi.
+ */
+int handle_client_io(int clientSocket) {
+    char buffer[BUFFER_SIZE];
+    memset(buffer, 0, sizeof(buffer));
+
+    /* Bước 1: Tiếp nhận dữ liệu từ Client (Input I/O) */
+    ssize_t bytesReceived = recv(clientSocket, buffer, sizeof(buffer) - 1, 0);
+
+    /* Bước 2: Phân loại trạng thái và xử lý dữ liệu */
+    if (bytesReceived > 0) {
+        /* Bước 2.1: Chuẩn hóa chuỗi ký tự nhận được */
+        buffer[bytesReceived] = '\0';
+        printf("[RECV FD %d]: %s\n", clientSocket, buffer);
+        fflush(stdout);
+
+        /* Bước 2.2: Phản hồi dữ liệu ra mạng cho Client (Output I/O) */
+        const char *response = "SUCCESS\n";
+        if (send_all(clientSocket, response, strlen(response)) < 0) {
+            perror("[ERR] send_all failed");
+            return -1;
+        }
+        return 0;
+    } else if (bytesReceived == 0) {
+        /* Bước 2.3: Client chủ động ngắt kết nối an toàn (Graceful shutdown) */
+        printf("[INFO] Client (FD: %d) đã ngắt kết nối.\n", clientSocket);
+        fflush(stdout);
+        return -1;
+    } else {
+        /* Bước 2.4: Xử lý lỗi đọc socket */
+        if (errno != EINTR) {
+            perror("[ERR] recv failed");
+            return -1;
+        }
+        return 0;
+    }
 }
