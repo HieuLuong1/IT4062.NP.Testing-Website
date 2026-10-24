@@ -17,7 +17,7 @@ public interface AuthRepositories {
         Optional<User> findByUsername(String username);
         Optional<User> findByEmail(String email);
 
-        @Query("SELECT u FROM User u WHERE u.username = :keyword OR u.email = :keyword")
+        @Query("SELECT u FROM User u LEFT JOIN StudentProfile s ON s.studentId = u.id WHERE u.username = :keyword OR u.email = :keyword OR s.studentCode = :keyword")
         Optional<User> findByUsernameOrEmail(@Param("keyword") String keyword);
 
         boolean existsByUsername(String username);
@@ -38,6 +38,8 @@ public interface AuthRepositories {
 
     interface TeacherProfileRepository extends JpaRepository<TeacherProfile, Long> {}
 
-    interface StudentProfileRepository extends JpaRepository<StudentProfile, Long> {}
+    interface StudentProfileRepository extends JpaRepository<StudentProfile, Long> {
+        Optional<StudentProfile> findByStudentCode(String studentCode);
+        boolean existsByStudentCode(String studentCode);
+    }
 }
-

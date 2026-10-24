@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.mindrot.jbcrypt.BCrypt;
 import org.springframework.web.server.ResponseStatusException;
 import vn.soictest.auth.dto.AuthDtos.*;
+import vn.soictest.auth.entity.StudentProfile;
 import vn.soictest.auth.entity.User;
 import vn.soictest.auth.repository.AuthRepositories.StudentProfileRepository;
 import vn.soictest.auth.repository.AuthRepositories.TeacherProfileRepository;
@@ -50,6 +51,7 @@ class AuthServiceTest {
         RegisterRequest validReq = new RegisterRequest(
                 "hientm", "Lương Quý Hiệu", "hientm235706@sis.hust.edu.vn", "pass123", "STUDENT", "001203000001");
 
+        when(studentRepo.existsByStudentCode("20235706")).thenReturn(false);
         when(userRepo.existsByUsername("hientm")).thenReturn(false);
         when(userRepo.existsByEmail("hientm235706@sis.hust.edu.vn")).thenReturn(false);
         when(userRepo.existsByCccd("001203000001")).thenReturn(false);
@@ -58,11 +60,33 @@ class AuthServiceTest {
             u.setId(10L);
             return u;
         });
+        when(studentRepo.findById(10L)).thenReturn(Optional.of(new StudentProfile(10L, "20235706", "CNTT", 4)));
 
         UserDto res = authService.register(validReq);
         assertThat(res.username()).isEqualTo("hientm");
         assertThat(res.role()).isEqualTo("STUDENT");
         assertThat(res.status()).isEqualTo("PENDING");
+        assertThat(res.studentCode()).isEqualTo("20235706");
+    }
+
+    @Test
+    void studentRegistrationWithoutUsernameDefaultsToMssv() {
+        RegisterRequest reqWithoutUsername = new RegisterRequest(
+                null, "Lương Quý Hiệu", "hientm235706@sis.hust.edu.vn", "pass123", "STUDENT", null);
+
+        when(studentRepo.existsByStudentCode("20235706")).thenReturn(false);
+        when(userRepo.existsByUsername("20235706")).thenReturn(false);
+        when(userRepo.existsByEmail("hientm235706@sis.hust.edu.vn")).thenReturn(false);
+        when(userRepo.save(any(User.class))).thenAnswer(invocation -> {
+            User u = invocation.getArgument(0);
+            u.setId(11L);
+            return u;
+        });
+        when(studentRepo.findById(11L)).thenReturn(Optional.of(new StudentProfile(11L, "20235706", "CNTT", 4)));
+
+        UserDto res = authService.register(reqWithoutUsername);
+        assertThat(res.username()).isEqualTo("20235706");
+        assertThat(res.studentCode()).isEqualTo("20235706");
     }
 
     @Test
@@ -98,12 +122,28 @@ class AuthServiceTest {
         User user = new User();
         user.setId(30L);
         user.setUsername("student1");
+        user.setRole("STUDENT");
+        user.setStatus("ACTIVE");
         user.setLocked(false);
 
-        when(userRepo.findById(30L)).thenReturn(Optional.of(user));
-        when(userRepo.save(any(User.class))).thenAnswer(i -> i.getArgument(0));
+        User admin = new User();
+        admin.setId(1L);
+        admin.setUsername("admin");
+        admin.setRole("ADMIN");
+        admin.setStatus("ACTIVE");
 
-        authService.setLockUser(1L, 30L, true);
+        vn.soictest.auth.entity.UserSession session = new vn.soictest.auth.entity.UserSession();
+        session.setUserId(1L);
+        session.setSessionToken("admin-token");
+        session.setExpiresAt(java.time.OffsetDateTime.now().plusHours(1));
+        session.setRevoked(false);
+
+        when(sessionRepo.findBySessionTokenAndRevokedFalse("admin-token")).thenReturn(Optional.of(session));
+        when(userRepo.findById(1L)).thenReturn(Optional.of(admin));
+        when(userRepo.findById(30L)).thenReturn(Optional.of(user));
+        when(userRepo.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        authService.lockUser("Bearer admin-token", 30L, true);
 
         assertThat(user.isLocked()).isTrue();
         verify(sessionRepo).revokeAllByUserId(30L);

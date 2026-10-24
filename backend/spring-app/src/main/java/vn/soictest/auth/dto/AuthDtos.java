@@ -7,8 +7,7 @@ import jakarta.validation.constraints.Size;
 public class AuthDtos {
 
     public record RegisterRequest(
-            @NotBlank(message = "Username không được để trống")
-            @Size(min = 3, max = 100, message = "Username phải từ 3 đến 100 ký tự")
+            @Size(min = 3, max = 100, message = "Username phải từ 3 đến 100 ký tự nếu cung cấp")
             String username,
 
             @NotBlank(message = "Họ tên không được để trống")
@@ -29,7 +28,7 @@ public class AuthDtos {
     ) {}
 
     public record LoginRequest(
-            @NotBlank(message = "Tên đăng nhập hoặc email không được để trống")
+            @NotBlank(message = "Tên đăng nhập, email hoặc mã sinh viên không được để trống")
             String usernameOrEmail,
 
             @NotBlank(message = "Mật khẩu không được để trống")
@@ -73,7 +72,7 @@ public class AuthDtos {
             boolean locked,
             String major,
             String department,
-            Integer yearOfStudy
+            Integer yearOfStudy,
+            String studentCode
     ) {}
 }
-

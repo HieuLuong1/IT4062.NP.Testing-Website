@@ -25,8 +25,14 @@ import vn.soictest.auth.repository.AuthRepositories.UserSessionRepository;
 @Service
 public class AuthService {
 
-    private static final Pattern STUDENT_EMAIL_PATTERN = Pattern.compile("^[a-zA-Z]+(\\d{2})(\\d{4,5})@sis\\.hust\\.edu\\.vn$");
-    private static final Pattern TEACHER_EMAIL_PATTERN = Pattern.compile("^[a-zA-Z0-9._-]+@(soict\\.)?hust\\.edu\\.vn$");
+    // Regex email sinh viên HUST: <tên><khóa_2_số><mssv>@sis.hust.edu.vn (VD: hientm235706@sis.hust.edu.vn)
+    private static final Pattern STUDENT_EMAIL_PATTERN =
+            Pattern.compile("^[a-zA-Z]+(\\d{2})(\\d{4,5})@sis\\.hust\\.edu\\.vn$");
+
+    // Regex email giảng viên HUST: @hust.edu.vn hoặc @soict.hust.edu.vn
+    private static final Pattern TEACHER_EMAIL_PATTERN =
+            Pattern.compile("^[a-zA-Z0-9._-]+@(soict\\.)?hust\\.edu\\.vn$");
+
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final UserRepository userRepo;
@@ -54,6 +60,7 @@ public class AuthService {
 
         String email = req.email().trim().toLowerCase();
         Integer yearOfStudy = null;
+        String studentCode = null;
 
         if ("STUDENT".equals(role)) {
             Matcher matcher = STUDENT_EMAIL_PATTERN.matcher(email);
@@ -64,6 +71,11 @@ public class AuthService {
             int cohortYear = 2000 + Integer.parseInt(matcher.group(1));
             int currentYear = Year.now().getValue();
             yearOfStudy = Math.max(1, currentYear - cohortYear + 1);
+            studentCode = "20" + matcher.group(1) + matcher.group(2);
+
+            if (studentRepo.existsByStudentCode(studentCode)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Mã sinh viên " + studentCode + " từ email đã tồn tại trong hệ thống");
+            }
         } else {
             if (!TEACHER_EMAIL_PATTERN.matcher(email).matches()) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
@@ -71,7 +83,15 @@ public class AuthService {
             }
         }
 
-        String username = req.username().trim();
+        String username;
+        if (req.username() != null && !req.username().isBlank()) {
+            username = req.username().trim();
+        } else if ("STUDENT".equals(role)) {
+            username = studentCode;
+        } else {
+            username = email.substring(0, email.indexOf('@'));
+        }
+
         if (userRepo.existsByUsername(username)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Tên đăng nhập đã tồn tại");
         }
@@ -94,7 +114,7 @@ public class AuthService {
         user = userRepo.save(user);
 
         if ("STUDENT".equals(role)) {
-            studentRepo.save(new StudentProfile(user.getId(), "CNTT", yearOfStudy));
+            studentRepo.save(new StudentProfile(user.getId(), studentCode, "CNTT", yearOfStudy));
         } else {
             teacherRepo.save(new TeacherProfile(user.getId(), null, null));
         }
@@ -144,89 +164,120 @@ public class AuthService {
 
     @Transactional
     public void logout(String token) {
-        if (token != null && !token.isBlank()) {
-            sessionRepo.findBySessionTokenAndRevokedFalse(token.trim()).ifPresent(s -> {
-                s.setRevoked(true);
-                sessionRepo.save(s);
-            });
-        }
+        if (token == null || token.isBlank()) return;
+        sessionRepo.findBySessionTokenAndRevokedFalse(token).ifPresent(s -> {
+            s.setRevoked(true);
+            sessionRepo.save(s);
+        });
     }
 
-    @Transactional(readOnly = true)
-    public User validateToken(String rawToken) {
-        if (rawToken == null || rawToken.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Thiếu token xác thực");
+    public User getAuthenticatedUser(String authHeader) {
+        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Thiếu hoặc sai định dạng Authorization Header");
         }
-        String token = rawToken.startsWith("Bearer ") ? rawToken.substring(7).trim() : rawToken.trim();
+        String token = authHeader.substring(7).trim();
         UserSession session = sessionRepo.findBySessionTokenAndRevokedFalse(token)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Phiên đăng nhập không hợp lệ hoặc đã hết hạn"));
 
-        if (!session.isValid()) {
+        if (session.getExpiresAt().isBefore(OffsetDateTime.now())) {
+            session.setRevoked(true);
+            sessionRepo.save(session);
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Phiên đăng nhập đã hết hạn");
         }
 
         User user = userRepo.findById(session.getUserId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Không tìm thấy người dùng"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Người dùng không tồn tại"));
 
-        if (user.isLocked()) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Tài khoản đã bị khóa");
+        if (user.isLocked() || !"ACTIVE".equals(user.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Tài khoản không được phép truy cập");
         }
+
         return user;
     }
 
-    @Transactional
-    public UserDto updateFirstLogin(User user, FirstLoginProfileRequest req) {
-        user.setFullname(req.fullname().trim());
-        user.setCccd(req.cccd().trim());
-        user = userRepo.save(user);
-
-        if ("TEACHER".equals(user.getRole())) {
-            Long uid = user.getId();
-            TeacherProfile profile = teacherRepo.findById(uid)
-                    .orElseGet(() -> new TeacherProfile(uid, null, null));
-            if (req.major() != null) profile.setMajor(req.major().trim());
-            if (req.department() != null) profile.setDepartment(req.department().trim());
-            teacherRepo.save(profile);
-        }
-        return toDto(user);
+    public UserDto getCurrentUser(String authHeader) {
+        return toDto(getAuthenticatedUser(authHeader));
     }
 
-    @Transactional(readOnly = true)
-    public List<UserDto> getPendingRegistrations() {
+    @Transactional
+    public UserDto updateTeacherFirstLogin(String authHeader, FirstLoginProfileRequest req) {
+        User user = getAuthenticatedUser(authHeader);
+        if (!"TEACHER".equals(user.getRole())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Chỉ giáo viên mới cập nhật thông tin First-login");
+        }
+
+        Long userId = user.getId();
+        user.setFullname(req.fullname().trim());
+        user.setCccd(req.cccd().trim());
+        User savedUser = userRepo.save(user);
+
+        TeacherProfile tp = teacherRepo.findById(userId)
+                .orElseGet(() -> new TeacherProfile(userId, null, null));
+        tp.setMajor(req.major());
+        tp.setDepartment(req.department());
+        teacherRepo.save(tp);
+
+        return toDto(savedUser);
+    }
+
+    // ==========================================
+    // ADMIN ACTIONS
+    // ==========================================
+
+    public List<UserDto> getPendingRegistrations(String authHeader) {
+        requireAdmin(authHeader);
         return userRepo.findByStatusOrderByIdDesc("PENDING").stream().map(this::toDto).toList();
     }
 
-    @Transactional(readOnly = true)
-    public List<UserDto> getAllUsers() {
+    public List<UserDto> getAllUsers(String authHeader) {
+        requireAdmin(authHeader);
         return userRepo.findAllByOrderByIdDesc().stream().map(this::toDto).toList();
     }
 
     @Transactional
-    public UserDto approveRegistration(Long userId, boolean approve) {
-        User user = userRepo.findById(userId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản"));
-        user.setStatus(approve ? "ACTIVE" : "REJECTED");
+    public UserDto approveRegistration(String authHeader, Long targetUserId) {
+        requireAdmin(authHeader);
+        User user = userRepo.findById(targetUserId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy người dùng"));
+        user.setStatus("ACTIVE");
         return toDto(userRepo.save(user));
     }
 
     @Transactional
-    public UserDto setLockUser(Long adminUserId, Long targetUserId, boolean locked) {
-        if (adminUserId.equals(targetUserId) && locked) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Admin không thể tự khóa chính mình");
-        }
+    public UserDto rejectRegistration(String authHeader, Long targetUserId) {
+        requireAdmin(authHeader);
         User user = userRepo.findById(targetUserId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy người dùng"));
+        user.setStatus("REJECTED");
+        return toDto(userRepo.save(user));
+    }
+
+    @Transactional
+    public UserDto lockUser(String authHeader, Long targetUserId, boolean locked) {
+        requireAdmin(authHeader);
+        User user = userRepo.findById(targetUserId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy người dùng"));
         user.setLocked(locked);
+        // Thu hồi phiên làm việc tức thì khi bị khóa
         if (locked) {
             sessionRepo.revokeAllByUserId(targetUserId);
         }
         return toDto(userRepo.save(user));
     }
 
+    private void requireAdmin(String authHeader) {
+        User caller = getAuthenticatedUser(authHeader);
+        if (!"ADMIN".equals(caller.getRole())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Yêu cầu quyền Quản trị viên (ADMIN)");
+        }
+    }
+
     public UserDto toDto(User u) {
         String major = null;
         String department = null;
         Integer yearOfStudy = null;
+        String studentCode = null;
+
         if ("TEACHER".equals(u.getRole())) {
             var tp = teacherRepo.findById(u.getId()).orElse(null);
             if (tp != null) {
@@ -236,10 +287,12 @@ public class AuthService {
         } else if ("STUDENT".equals(u.getRole())) {
             var sp = studentRepo.findById(u.getId()).orElse(null);
             if (sp != null) {
+                studentCode = sp.getStudentCode();
                 major = sp.getMajor();
                 yearOfStudy = sp.getYearOfStudy();
             }
         }
+
         return new UserDto(
                 u.getId(),
                 u.getUsername(),
@@ -251,7 +304,8 @@ public class AuthService {
                 u.isLocked(),
                 major,
                 department,
-                yearOfStudy
+                yearOfStudy,
+                studentCode
         );
     }
 }
