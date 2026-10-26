@@ -65,38 +65,71 @@ ssize_t send_all(int socketFd, const char *data, size_t length) {
  * @param[in] clientSocket File descriptor của Client phát sinh sự kiện đọc.
  * @return int 0 nếu thành công, -1 nếu ngắt kết nối hoặc gặp lỗi.
  */
-int handle_client_io(int clientSocket) {
-    char buffer[BUFFER_SIZE];
-    memset(buffer, 0, sizeof(buffer));
+int handle_client_io(ClientSession *client) {
+    char tempBuf[BUFFER_SIZE];
+    memset(tempBuf, 0, sizeof(tempBuf));
 
     /* Bước 1: Tiếp nhận dữ liệu từ Client (Input I/O) */
-    ssize_t bytesReceived = recv(clientSocket, buffer, sizeof(buffer) - 1, 0);
+    ssize_t bytesReceived = recv(client->socketFd, tempBuf, sizeof(tempBuf) - 1, 0);
 
     /* Bước 2: Phân loại trạng thái và xử lý dữ liệu */
-    if (bytesReceived > 0) {
-        /* Bước 2.1: Chuẩn hóa chuỗi ký tự nhận được */
-        buffer[bytesReceived] = '\0';
-        printf("[RECV FD %d]: %s\n", clientSocket, buffer);
-        fflush(stdout);
-
-        /* Bước 2.2: Phản hồi dữ liệu ra mạng cho Client (Output I/O) */
-        const char *response = "SUCCESS\n";
-        if (send_all(clientSocket, response, strlen(response)) < 0) {
-            perror("[ERR] send_all failed");
-            return -1;
-        }
-        return 0;
-    } else if (bytesReceived == 0) {
+    if (bytesReceived == 0) {
         /* Bước 2.3: Client chủ động ngắt kết nối an toàn (Graceful shutdown) */
-        printf("[INFO] Client (FD: %d) đã ngắt kết nối.\n", clientSocket);
+        printf("[INFO] Client (FD: %d) đã ngắt kết nối.\n", client->socketFd);
         fflush(stdout);
         return -1;
-    } else {
+    } else if(bytesReceived < 0) {
         /* Bước 2.4: Xử lý lỗi đọc socket */
-        if (errno != EINTR) {
-            perror("[ERR] recv failed");
-            return -1;
+        if (errno == EINTR) {
+            return 0; // Bị ngắt bởi signal -> bỏ qua, chờ lượt select sau
         }
-        return 0;
+        perror("[ERR] recv failed");
+        return -1;
     }
+    /* Bước 3: Kiểm tra an toàn chống tràn bộ đệm dòng (Buffer Overflow) */
+    if (client->bufferLen + (size_t)bytesReceived >= sizeof(client->buffer)) {
+        fprintf(stderr, "[ERR] Tràn stream buffer trên FD %d!\n", client->socketFd);
+        return -1;
+    }
+    /* Bước 4: Tích lũy byte vừa nhận vào cuối stream buffer của client */
+    memcpy(client->buffer + client->bufferLen, tempBuf, (size_t)bytesReceived);
+    client->bufferLen += (size_t)bytesReceived;
+    
+    /* Bước 5: Bóc tách từng thông điệp hoàn chỉnh kết thúc bằng '\n' */
+    char *lineEnd = NULL;
+    while ((lineEnd = memchr(client->buffer, '\n', client->bufferLen)) != NULL) {
+        /* Tính toán độ dài chính xác của một thông điệp (từ đầu buffer đến trước '\n') */
+        size_t lineLength = (size_t)(lineEnd - client->buffer);
+
+        /* Trích xuất chuỗi bản tin hoàn chỉnh */
+        char message[BUFFER_SIZE];
+        if (lineLength < sizeof(message)) {
+            memcpy(message, client->buffer, lineLength);
+            message[lineLength] = '\0';
+
+            /* Loại bỏ ký tự '\r' nếu client dùng định dạng dòng Windows (\r\n) */
+            if (lineLength > 0 && message[lineLength - 1] == '\r') {
+                message[lineLength - 1] = '\0';
+            }
+
+            /* In thông điệp hoàn chỉnh ra màn hình */
+            printf("[RECV COMPLETE MSG FD %d]: %s\n", client->socketFd, message);
+            fflush(stdout);
+
+            /* Bước 5.1: Phản hồi dữ liệu ra mạng cho Client (Output I/O) */
+            const char *response = "SUCCESS\n";
+            if (send_all(client->socketFd, response, strlen(response)) < 0) {
+                perror("[ERR] send_all failed");
+                return -1;
+            }
+        }
+
+        /* Bước 5.2: Dồn phần byte còn lại chưa xử lý lên đầu buffer */
+        size_t processedBytes = lineLength + 1; /* Tính cả ký tự '\n' */
+        client->bufferLen -= processedBytes;
+        memmove(client->buffer, client->buffer + processedBytes, client->bufferLen);
+    }
+
+    /* Hoàn tất lượt xử lý sự kiện I/O, nhường quyền điều khiển lại cho select() */
+    return 0;
 }

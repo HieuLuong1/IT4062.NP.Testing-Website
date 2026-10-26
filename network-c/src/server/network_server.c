@@ -71,10 +71,11 @@ int start_network_server(int port) {
     printf("[INFO] Server (select đơn luồng) listening on port %d...\n", port);
     fflush(stdout);
 
-    /* Bước 5: Khởi tạo mảng quản lý các file descriptor của client */
-    int clientSockets[MAX_CLIENTS];
+    /* Bước 5: Khởi tạo mảng quản lý các phiên làm việc của client (kèm bộ đệm truyền dòng) */
+    ClientSession clients[MAX_CLIENTS];
     for (int i = 0; i < MAX_CLIENTS; i++) {
-        clientSockets[i] = 0;
+        clients[i].socketFd = 0;
+        clients[i].bufferLen = 0;
     }
     fd_set readfds;
 
@@ -89,7 +90,7 @@ int start_network_server(int port) {
 
         /* Bước 6.2: Đưa các socket client đang kết nối vào tập theo dõi */
         for (int i = 0; i < MAX_CLIENTS; i++) {
-            int sd = clientSockets[i];
+            int sd = clients[i].socketFd;
             if (sd > 0) {
                 FD_SET(sd, &readfds);
             }
@@ -124,8 +125,9 @@ int start_network_server(int port) {
                 /* Thêm descriptor mới vào mảng clientSockets */
                 int added = 0;
                 for (int i = 0; i < MAX_CLIENTS; i++) {
-                    if (clientSockets[i] == 0) {
-                        clientSockets[i] = newSocket;
+                    if (clients[i].socketFd == 0) {
+                        clients[i].socketFd = newSocket;
+                        clients[i].bufferLen = 0; /* Reset kích thước bộ đệm dòng */
                         added = 1;
                         break;
                     }
@@ -141,14 +143,15 @@ int start_network_server(int port) {
 
         /* Bước 6.5: Xử lý sự kiện có dữ liệu gửi đến từ một trong các client socket */
         for (int i = 0; i < MAX_CLIENTS; i++) {
-            int sd = clientSockets[i];
+            int sd = clients[i].socketFd;
             if (sd > 0 && FD_ISSET(sd, &readfds)) {
                 /* Gọi hàm I/O xử lý đọc và phản hồi dữ liệu.
                  * Nếu trả về < 0 tức là client đã ngắt kết nối hoặc gặp lỗi:
                  * Server tiến hành đóng descriptor và xóa vị trí khỏi mảng. */
-                if (handle_client_io(sd) < 0) {
+                if (handle_client_io(&clients[i]) < 0) {
                     close(sd);
-                    clientSockets[i] = 0;
+                    clients[i].socketFd = 0;
+                    clients[i].bufferLen = 0;
                 }
             }
         }
