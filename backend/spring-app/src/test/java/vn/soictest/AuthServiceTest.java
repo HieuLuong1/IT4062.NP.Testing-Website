@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.OffsetDateTime;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -15,6 +16,7 @@ import org.springframework.web.server.ResponseStatusException;
 import vn.soictest.auth.dto.AuthDtos.*;
 import vn.soictest.auth.entity.StudentProfile;
 import vn.soictest.auth.entity.User;
+import vn.soictest.auth.entity.UserSession;
 import vn.soictest.auth.repository.AuthRepositories.StudentProfileRepository;
 import vn.soictest.auth.repository.AuthRepositories.TeacherProfileRepository;
 import vn.soictest.auth.repository.AuthRepositories.UserRepository;
@@ -40,14 +42,14 @@ class AuthServiceTest {
 
     @Test
     void studentRegistrationValidatesHustEmailRegexAndSetsPendingStatus() {
-        // Invalid email
+        // 1. Email sai định dạng (không phải đuôi sis.hust.edu.vn)
         RegisterRequest invalidReq = new RegisterRequest(
                 "hientm", "Lương Quý Hiệu", "invalid@gmail.com", "pass123", "STUDENT", null);
         assertThatThrownBy(() -> authService.register(invalidReq))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("Email sinh viên HUST không hợp lệ");
 
-        // Valid HUST email
+        // 2. Email sinh viên HUST chuẩn: hientm235706@sis.hust.edu.vn
         RegisterRequest validReq = new RegisterRequest(
                 "hientm", "Lương Quý Hiệu", "hientm235706@sis.hust.edu.vn", "pass123", "STUDENT", "001203000001");
 
@@ -71,6 +73,7 @@ class AuthServiceTest {
 
     @Test
     void studentRegistrationWithoutUsernameDefaultsToMssv() {
+        // Khi sinh viên không nhập username, hệ thống tự động gán username = MSSV (20235706)
         RegisterRequest reqWithoutUsername = new RegisterRequest(
                 null, "Lương Quý Hiệu", "hientm235706@sis.hust.edu.vn", "pass123", "STUDENT", null);
 
@@ -104,16 +107,17 @@ class AuthServiceTest {
 
         LoginRequest loginReq = new LoginRequest("teacher1", "secret123");
 
-        // Khi PENDING -> bị chặn
+        // Khi PENDING -> bị chặn 403 Forbidden
         assertThatThrownBy(() -> authService.login(loginReq))
                 .isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("chờ Admin phê duyệt");
+                .hasMessageContaining("chờ Quản trị viên phê duyệt");
 
         // Sau khi Admin duyệt thành ACTIVE -> đăng nhập thành công cấp session
         user.setStatus("ACTIVE");
         LoginResponse loginRes = authService.login(loginReq);
         assertThat(loginRes.token()).isNotBlank();
         assertThat(loginRes.user().username()).isEqualTo("teacher1");
+        // Kiểm tra Single Session: hủy các phiên cũ
         verify(sessionRepo).revokeAllByUserId(20L);
     }
 
@@ -126,26 +130,47 @@ class AuthServiceTest {
         user.setStatus("ACTIVE");
         user.setLocked(false);
 
-        User admin = new User();
-        admin.setId(1L);
-        admin.setUsername("admin");
-        admin.setRole("ADMIN");
-        admin.setStatus("ACTIVE");
-
-        vn.soictest.auth.entity.UserSession session = new vn.soictest.auth.entity.UserSession();
-        session.setUserId(1L);
-        session.setSessionToken("admin-token");
-        session.setExpiresAt(java.time.OffsetDateTime.now().plusHours(1));
-        session.setRevoked(false);
-
-        when(sessionRepo.findBySessionTokenAndRevokedFalse("admin-token")).thenReturn(Optional.of(session));
-        when(userRepo.findById(1L)).thenReturn(Optional.of(admin));
         when(userRepo.findById(30L)).thenReturn(Optional.of(user));
         when(userRepo.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        authService.lockUser("Bearer admin-token", 30L, true);
+        authService.lockUser(30L, true);
 
         assertThat(user.isLocked()).isTrue();
+        // Cưỡng chế hủy phiên ngay lập tức
         verify(sessionRepo).revokeAllByUserId(30L);
+    }
+
+    @Test
+    void authenticateValidatesTokenAndExpiry() {
+        User user = new User();
+        user.setId(100L);
+        user.setUsername("active_user");
+        user.setStatus("ACTIVE");
+        user.setLocked(false);
+
+        UserSession validSession = new UserSession();
+        validSession.setSessionToken("valid-token");
+        validSession.setUserId(100L);
+        validSession.setExpiresAt(OffsetDateTime.now().plusHours(2));
+        validSession.setRevoked(false);
+
+        when(sessionRepo.findBySessionTokenAndRevokedFalse("valid-token")).thenReturn(Optional.of(validSession));
+        when(userRepo.findById(100L)).thenReturn(Optional.of(user));
+
+        // Token hợp lệ kèm tiền tố Bearer
+        User authUser = authService.authenticate("Bearer valid-token");
+        assertThat(authUser.getUsername()).isEqualTo("active_user");
+
+        // Token đã hết hạn
+        UserSession expiredSession = new UserSession();
+        expiredSession.setSessionToken("expired-token");
+        expiredSession.setExpiresAt(OffsetDateTime.now().minusMinutes(5));
+        expiredSession.setRevoked(false);
+
+        when(sessionRepo.findBySessionTokenAndRevokedFalse("expired-token")).thenReturn(Optional.of(expiredSession));
+
+        assertThatThrownBy(() -> authService.authenticate("Bearer expired-token"))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("hết hạn");
     }
 }
