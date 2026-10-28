@@ -47,7 +47,9 @@ int backend_post_json(const char *path, const char *request_json,
     code = curl_easy_perform(curl);
     if (code == CURLE_OK) {
         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
-        if (status >= 200 && status < 300) result = 0;
+        /* HTTP 401/403 là phản hồi từ chối quyền hợp lệ của Java, không phải
+         * mất kết nối. Cho dispatcher đọc JSON lỗi và gửi đúng về client. */
+        if (status >= 200 && status < 500) result = 0;
     }
     curl_slist_free_all(headers);
     curl_easy_cleanup(curl);

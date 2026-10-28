@@ -17,8 +17,9 @@ public class UserSession {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "session_token", nullable = false, unique = true, length = 128)
-    private String sessionToken;
+    @Column(name = "token_hash", nullable = false, unique = true, length = 64)
+    // Lưu hash, không lưu bearer secret. V5 chuyển dữ liệu phiên cũ sang hash.
+    private String tokenHash;
 
     @Column(name = "user_id", nullable = false)
     private Long userId;
@@ -44,8 +45,8 @@ public class UserSession {
     }
 
     public Long getId() { return id; }
-    public String getSessionToken() { return sessionToken; }
-    public void setSessionToken(String sessionToken) { this.sessionToken = sessionToken; }
+    public String getTokenHash() { return tokenHash; }
+    public void setTokenHash(String tokenHash) { this.tokenHash = tokenHash; }
 
     public Long getUserId() { return userId; }
     public void setUserId(Long userId) { this.userId = userId; }

@@ -3,6 +3,7 @@ package vn.soictest.auth.dto;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.time.OffsetDateTime;
 
 /**
  * Tập hợp các DTO (Data Transfer Objects) phục vụ toàn bộ luồng Auth & Quản lý người dùng.
@@ -26,17 +27,19 @@ public class AuthDtos {
             String fullname,
 
             @NotBlank(message = "Email trường không được để trống")
-            String email,
+            @Size(max = 255) String email,
 
             @NotBlank(message = "Mật khẩu không được để trống")
-            @Size(min = 6, max = 100, message = "Mật khẩu phải từ 6 đến 100 ký tự")
+            @Size(min = 6, max = 72, message = "Mật khẩu phải từ 6 đến 72 ký tự; tối đa 72 byte UTF-8")
             String password,
 
             @NotNull(message = "Role không được để trống (STUDENT hoặc TEACHER)")
             String role,
 
-            String cccd
-    ) {}
+            @Size(max = 20) String cccd
+    ) {
+        @Override public String toString() { return "RegisterRequest[credentials=REDACTED]"; }
+    }
 
     /**
      * Dữ liệu đăng nhập:
@@ -44,11 +47,13 @@ public class AuthDtos {
      */
     public record LoginRequest(
             @NotBlank(message = "Tên đăng nhập, email hoặc mã sinh viên không được để trống")
-            String usernameOrEmail,
+            @Size(max = 255) String usernameOrEmail,
 
             @NotBlank(message = "Mật khẩu không được để trống")
-            String password
-    ) {}
+            @Size(max = 72) String password
+    ) {
+        @Override public String toString() { return "LoginRequest[credentials=REDACTED]"; }
+    }
 
     /**
      * Kết quả đăng nhập thành công trả về client:
@@ -57,21 +62,25 @@ public class AuthDtos {
      */
     public record LoginResponse(
             String token,
-            UserDto user
-    ) {}
+            UserDto user,
+            OffsetDateTime expiresAt
+    ) {
+        // expiresAt chỉ thêm vào response, không đổi tên token/user mà frontend đang dùng.
+        @Override public String toString() { return "LoginResponse[token=REDACTED]"; }
+    }
 
     /**
      * Form cập nhật thông tin lần đầu dành cho Giảng viên (học hàm/học vị, khoa/viện...).
      */
     public record FirstLoginProfileRequest(
             @NotBlank(message = "Họ tên không được để trống")
-            String fullname,
+            @Size(max = 255) String fullname,
 
             @NotBlank(message = "CCCD không được để trống")
-            String cccd,
+            @Size(max = 20) String cccd,
 
-            String major,
-            String department
+            @Size(max = 100) String major,
+            @Size(max = 100) String department
     ) {}
 
     /**

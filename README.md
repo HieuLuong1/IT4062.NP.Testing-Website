@@ -146,3 +146,10 @@ Các phần hiện là **scaffold**: cấu trúc và một số điểm nối đ
 3. Đọc `docs/api-contract.md` trước khi thêm REST API.
 4. Thống nhất thay đổi database bằng migration mới; không sửa migration cũ đã được áp dụng.
 5. Mỗi thành viên chỉ nên sửa hợp đồng chung khi đã trao đổi với người phụ trách phần liên quan.
+
+## Đăng nhập và phân quyền Spring Boot
+
+Module mới giữ luồng đăng ký HUST/PENDING/admin duyệt, bổ sung Spring Security,
+phiên hash token và khóa chống login đồng thời. Hướng dẫn/test terminal:
+[auth-java-guide.md](docs/auth-java-guide.md). Những file nhóm đã sửa:
+[auth-change-report.md](docs/auth-change-report.md).

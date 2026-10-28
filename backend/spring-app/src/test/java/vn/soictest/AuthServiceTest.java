@@ -8,6 +8,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.OffsetDateTime;
+import java.time.Clock;
+import vn.soictest.auth.service.LoginRateLimiter;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -17,10 +19,10 @@ import vn.soictest.auth.dto.AuthDtos.*;
 import vn.soictest.auth.entity.StudentProfile;
 import vn.soictest.auth.entity.User;
 import vn.soictest.auth.entity.UserSession;
-import vn.soictest.auth.repository.AuthRepositories.StudentProfileRepository;
-import vn.soictest.auth.repository.AuthRepositories.TeacherProfileRepository;
-import vn.soictest.auth.repository.AuthRepositories.UserRepository;
-import vn.soictest.auth.repository.AuthRepositories.UserSessionRepository;
+import vn.soictest.auth.repository.StudentProfileRepository;
+import vn.soictest.auth.repository.TeacherProfileRepository;
+import vn.soictest.auth.repository.UserRepository;
+import vn.soictest.auth.repository.UserSessionRepository;
 import vn.soictest.auth.service.AuthService;
 
 class AuthServiceTest {
@@ -37,7 +39,8 @@ class AuthServiceTest {
         sessionRepo = mock(UserSessionRepository.class);
         teacherRepo = mock(TeacherProfileRepository.class);
         studentRepo = mock(StudentProfileRepository.class);
-        authService = new AuthService(userRepo, sessionRepo, teacherRepo, studentRepo);
+        Clock clock = Clock.systemUTC();
+        authService = new AuthService(userRepo, sessionRepo, teacherRepo, studentRepo, clock, new LoginRateLimiter(clock), 86400);
     }
 
     @Test
@@ -103,7 +106,8 @@ class AuthServiceTest {
         user.setStatus("PENDING");
         user.setLocked(false);
 
-        when(userRepo.findByUsernameOrEmail("teacher1")).thenReturn(Optional.of(user));
+        when(userRepo.findLoginIds("teacher1")).thenReturn(java.util.List.of(20L));
+        when(userRepo.findLockedById(20L)).thenReturn(Optional.of(user));
 
         LoginRequest loginReq = new LoginRequest("teacher1", "secret123");
 
@@ -130,7 +134,7 @@ class AuthServiceTest {
         user.setStatus("ACTIVE");
         user.setLocked(false);
 
-        when(userRepo.findById(30L)).thenReturn(Optional.of(user));
+        when(userRepo.findLockedById(30L)).thenReturn(Optional.of(user));
         when(userRepo.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         authService.lockUser(30L, true);
@@ -149,28 +153,35 @@ class AuthServiceTest {
         user.setLocked(false);
 
         UserSession validSession = new UserSession();
-        validSession.setSessionToken("valid-token");
+        validSession.setTokenHash(hash("a".repeat(64)));
         validSession.setUserId(100L);
         validSession.setExpiresAt(OffsetDateTime.now().plusHours(2));
         validSession.setRevoked(false);
 
-        when(sessionRepo.findBySessionTokenAndRevokedFalse("valid-token")).thenReturn(Optional.of(validSession));
+        when(sessionRepo.findByTokenHashAndRevokedFalse(hash("a".repeat(64)))).thenReturn(Optional.of(validSession));
         when(userRepo.findById(100L)).thenReturn(Optional.of(user));
 
         // Token hợp lệ kèm tiền tố Bearer
-        User authUser = authService.authenticate("Bearer valid-token");
+        User authUser = authService.authenticate("Bearer " + "a".repeat(64));
         assertThat(authUser.getUsername()).isEqualTo("active_user");
 
         // Token đã hết hạn
         UserSession expiredSession = new UserSession();
-        expiredSession.setSessionToken("expired-token");
+        expiredSession.setTokenHash(hash("b".repeat(64)));
         expiredSession.setExpiresAt(OffsetDateTime.now().minusMinutes(5));
         expiredSession.setRevoked(false);
 
-        when(sessionRepo.findBySessionTokenAndRevokedFalse("expired-token")).thenReturn(Optional.of(expiredSession));
+        when(sessionRepo.findByTokenHashAndRevokedFalse(hash("b".repeat(64)))).thenReturn(Optional.of(expiredSession));
 
-        assertThatThrownBy(() -> authService.authenticate("Bearer expired-token"))
+        assertThatThrownBy(() -> authService.authenticate("Bearer " + "b".repeat(64)))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("hết hạn");
     }
+    private static String hash(String token) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest(token.getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
+        } catch (java.security.NoSuchAlgorithmException error) { throw new AssertionError(error); }
+    }
+
 }

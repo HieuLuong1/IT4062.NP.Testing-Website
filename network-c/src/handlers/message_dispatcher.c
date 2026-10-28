@@ -43,5 +43,15 @@ struct json_object *dispatch_client_message(struct json_object *message) {
         if (response) json_object_put(response);
         return make_error("INVALID_BACKEND_RESPONSE", "Backend returned an invalid response");
     }
+    /* Lỗi REST không có type vẫn phải thành ERROR, không ACK nhầm 401/403. */
+    struct json_object *response_type = NULL;
+    if (!json_object_object_get_ex(response, "type", &response_type)) {
+        json_object_object_add(response, "version", json_object_new_int(SOICTEST_PROTOCOL_VERSION));
+        json_object_object_add(response, "type", json_object_new_string("ERROR"));
+    }
+    struct json_object *request_id = NULL;
+    if (json_object_object_get_ex(message, "requestId", &request_id)) {
+        json_object_object_add(response, "requestId", json_object_get(request_id));
+    }
     return response;
 }

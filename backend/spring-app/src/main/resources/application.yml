@@ -1,6 +1,8 @@
 server:
   port: ${SERVER_PORT:8080}
 spring:
+  autoconfigure:
+    exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
   datasource:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:soictest}
     username: ${DB_USER:soictest_app}
@@ -14,7 +16,16 @@ spring:
     locations: classpath:db/migration
 
 soictest:
+  auth:
+    ttl-seconds: ${AUTH_SESSION_TTL_SECONDS:86400}
+  frontend-origin: ${FRONTEND_ORIGIN:http://localhost:5173}
   network:
     host: ${NETWORK_HOST:127.0.0.1}
     port: ${NETWORK_PORT:9090}
     service-token: ${NETWORK_SERVICE_TOKEN:local-dev-only-change-me}
+
+server.error.include-message: never
+server.error.include-stacktrace: never
+# Payload có password/token: không bật logger chi tiết cho các lớp này.
+logging.level.org.springframework.web.socket: INFO
+logging.level.org.springframework.web.servlet.mvc.method.annotation: INFO

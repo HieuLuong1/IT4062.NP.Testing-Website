@@ -24,7 +24,7 @@ typedef struct {
  */
 ssize_t send_all(int socketFd, const char *data, size_t length);
 /**
- * @brief Đọc dòng TCP không chặn, bóc tách từng thông điệp hoàn chỉnh kết thúc bằng '\n'.
+ * @brief Đọc một khối khi select báo sẵn sàng, ghép các dòng hoàn chỉnh kết thúc bằng '\n'.
  * @return int 0 nếu thành công, -1 nếu ngắt kết nối hoặc gặp lỗi.
  */
 int handle_client_io(ClientSession *client);

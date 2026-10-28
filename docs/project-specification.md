@@ -64,7 +64,7 @@ sequenceDiagram
     Note over User,Web: Chưa thể đăng nhập khi status = PENDING
 
     Admin->>Web: 2. Đăng nhập trang Admin, xem danh sách "Chờ duyệt"
-    Web->>Srv: GET /api/v1/admin/pending-registrations
+    Web->>Srv: GET /api/v1/admin/registrations/pending
     Srv-->>Web: Danh sách tài khoản đang chờ
     Admin->>Web: 3. Bấm [Duyệt] hoặc [Từ chối]
     Web->>Srv: POST /api/v1/admin/registrations/{id}/approve

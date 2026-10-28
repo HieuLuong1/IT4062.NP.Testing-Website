@@ -14,9 +14,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 import vn.soictest.auth.dto.AuthDtos.*;
-import vn.soictest.auth.entity.User;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import vn.soictest.security.UserPrincipal;
 import vn.soictest.auth.service.AuthService;
 
 /**
@@ -87,9 +87,8 @@ public class AuthController {
      * Lấy thông tin cá nhân của phiên đăng nhập hiện tại.
      */
     @GetMapping("/auth/me")
-    public UserDto me(@RequestHeader(value = "Authorization", required = false) String token) {
-        User user = authService.authenticate(token);
-        return authService.toDto(user);
+    public UserDto me(@AuthenticationPrincipal UserPrincipal user) {
+        return authService.getProfile(user.id());
     }
 
     /**
@@ -98,10 +97,9 @@ public class AuthController {
      */
     @PutMapping("/auth/first-login")
     public UserDto firstLogin(
-            @RequestHeader(value = "Authorization", required = false) String token,
+            @AuthenticationPrincipal UserPrincipal principal,
             @Valid @RequestBody FirstLoginProfileRequest req) {
-        User user = authService.authenticate(token);
-        return authService.updateFirstLogin(user, req);
+        return authService.updateFirstLogin(principal.id(), req);
     }
 
     // =====================================================================================
@@ -113,8 +111,7 @@ public class AuthController {
      * Xem danh sách các tài khoản đang chờ Admin phê duyệt.
      */
     @GetMapping("/admin/registrations/pending")
-    public List<UserDto> getPendingRegistrations(@RequestHeader(value = "Authorization", required = false) String token) {
-        requireAdmin(token);
+    public List<UserDto> getPendingRegistrations() {
         return authService.getPendingRegistrations();
     }
 
@@ -123,8 +120,7 @@ public class AuthController {
      * Xem toàn bộ danh sách người dùng trong hệ thống.
      */
     @GetMapping("/admin/users")
-    public List<UserDto> getAllUsers(@RequestHeader(value = "Authorization", required = false) String token) {
-        requireAdmin(token);
+    public List<UserDto> getAllUsers() {
         return authService.getAllUsers();
     }
 
@@ -134,9 +130,7 @@ public class AuthController {
      */
     @PostMapping("/admin/registrations/{id}/approve")
     public UserDto approveRegistration(
-            @RequestHeader(value = "Authorization", required = false) String token,
             @PathVariable Long id) {
-        requireAdmin(token);
         return authService.approveRegistration(id, true);
     }
 
@@ -146,9 +140,7 @@ public class AuthController {
      */
     @PostMapping("/admin/registrations/{id}/reject")
     public UserDto rejectRegistration(
-            @RequestHeader(value = "Authorization", required = false) String token,
             @PathVariable Long id) {
-        requireAdmin(token);
         return authService.approveRegistration(id, false);
     }
 
@@ -159,22 +151,11 @@ public class AuthController {
      */
     @PatchMapping("/admin/users/{id}/lock")
     public UserDto lockUser(
-            @RequestHeader(value = "Authorization", required = false) String token,
             @PathVariable Long id,
             @Valid @RequestBody LockUserRequest req) {
-        requireAdmin(token);
         return authService.lockUser(id, req.locked());
     }
 
-    // =====================================================================================
-    // HÀM TIỆN ÍCH KIỂM TRA QUYỀN ADMIN
-    // =====================================================================================
-
-    private User requireAdmin(String token) {
-        User user = authService.authenticate(token);
-        if (!"ADMIN".equals(user.getRole())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Yêu cầu quyền Quản trị viên (ADMIN)");
-        }
-        return user;
-    }
+    // Quyền ADMIN do SecurityConfig và @PreAuthorize tại AuthService kiểm tra.
+    // Không cần lặp requireAdmin() trong từng endpoint, tránh bỏ sót API mới.
 }

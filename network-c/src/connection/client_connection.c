@@ -9,6 +9,8 @@
  */
 
 #include "soictest/connection.h"
+#include "soictest/message.h"
+#include "soictest/message_dispatcher.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -59,10 +61,10 @@ ssize_t send_all(int socketFd, const char *data, size_t length) {
 
 /**
  * @brief Xử lý một lượt sự kiện Vào/Ra (I/O) khi vòng lặp select() thông báo socket có dữ liệu.
- * @details Không sử dụng vòng lặp vô tận (non-blocking event-driven):
- *          Hàm chỉ thực hiện đúng một lần đọc (recv) dữ liệu vào và phản hồi kết quả ra mạng.
+ * @details select báo lượt đọc sẵn sàng; hàm nhận một khối rồi trả về vòng sự kiện.
+ *          Socket/send và lời gọi HTTP Java vẫn blocking, không gọi đây là async hoàn toàn.
  * 
- * @param[in] clientSocket File descriptor của Client phát sinh sự kiện đọc.
+ * @param[in,out] client Trạng thái socket/buffer riêng của Client phát sinh sự kiện đọc.
  * @return int 0 nếu thành công, -1 nếu ngắt kết nối hoặc gặp lỗi.
  */
 int handle_client_io(ClientSession *client) {
@@ -102,7 +104,7 @@ int handle_client_io(ClientSession *client) {
         size_t lineLength = (size_t)(lineEnd - client->buffer);
 
         /* Trích xuất chuỗi bản tin hoàn chỉnh */
-        char message[BUFFER_SIZE];
+        char message[STREAM_BUFFER_SIZE];
         if (lineLength < sizeof(message)) {
             memcpy(message, client->buffer, lineLength);
             message[lineLength] = '\0';
@@ -112,16 +114,23 @@ int handle_client_io(ClientSession *client) {
                 message[lineLength - 1] = '\0';
             }
 
-            /* In thông điệp hoàn chỉnh ra màn hình */
-            printf("[RECV COMPLETE MSG FD %d]: %s\n", client->socketFd, message);
-            fflush(stdout);
-
-            /* Bước 5.1: Phản hồi dữ liệu ra mạng cho Client (Output I/O) */
-            const char *response = "SUCCESS\n";
-            if (send_all(client->socketFd, response, strlen(response)) < 0) {
-                perror("[ERR] send_all failed");
-                return -1;
+            /* Không log JSON: AUTH/thông điệp thi có token bí mật.
+             * Dùng parser và dispatcher sẵn có để chuyển nghiệp vụ sang Java. */
+            struct json_object *request = parse_client_message(message, strlen(message));
+            struct json_object *response;
+            if (request == NULL) {
+                response = json_tokener_parse("{\"version\":1,\"type\":\"ERROR\",\"code\":\"INVALID_JSON\"}");
+            } else {
+                response = dispatch_client_message(request);
+                json_object_put(request); /* Dispatcher đã dùng xong request. */
             }
+            if (response == NULL) return -1;
+            /* Chuỗi thuộc object response, gửi xong mới json_object_put. */
+            const char *json = json_object_to_json_string_ext(response, JSON_C_TO_STRING_PLAIN);
+            int failed = json == NULL || send_all(client->socketFd, json, strlen(json)) < 0 ||
+                         send_all(client->socketFd, "\n", 1) < 0;
+            json_object_put(response);
+            if (failed) return -1;
         }
 
         /* Bước 5.2: Dồn phần byte còn lại chưa xử lý lên đầu buffer */

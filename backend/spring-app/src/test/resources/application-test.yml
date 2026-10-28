@@ -1,0 +1,22 @@
+# Chỉ test dùng H2 riêng, không kết nối database người dùng.
+spring:
+  datasource:
+    url: jdbc:h2:mem:auth_${random.uuid};MODE=PostgreSQL;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  flyway:
+    enabled: false
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    defer-datasource-initialization: true
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:auth-test-schema.sql
+soictest:
+  auth:
+    ttl-seconds: 60
+  network:
+    service-token: test-service-token

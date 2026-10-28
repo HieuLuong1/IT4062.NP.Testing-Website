@@ -51,3 +51,16 @@ Các loại trên là hợp đồng dự kiến; cần cập nhật đồng th�
 - Các yêu cầu có thể được gửi lại phải có cách chống xử lý trùng.
 - Khi reconnect, lấy trạng thái hiện tại từ backend/database.
 - C không gửi đáp án đúng trước thời điểm được phép công bố.
+
+## 5. Xác thực/phân quyền đã nối với Spring Boot
+
+LOGIN qua REST (usernameOrEmail/password). Browser gửi AUTH với token top-level
+trước message khác. Gateway xác minh bằng AuthService, gắn token hợp lệ vào JSON
+chuyển tới C. C không xác minh mật khẩu/role, chuyển JSON sang internal API Java.
+Java kiểm cả X-Network-Service-Token và token user; không tin userId/role từ client.
+START_ATTEMPT có payload.sessionId, các message thao tác lượt thi có payload.attemptId.
+Sai quyền trả ERROR; đúng quyền hiện NOT_IMPLEMENTED cho handler thi chưa có.
+Logout/expiry/login mới khiến message tiếp theo dùng token cũ bị từ chối.
+
+C dispatcher giữ HTTP 401/403 thành JSON ERROR kèm requestId thay vì SUCCESS cố định.
+Không log nguyên request/token. Demo/test: [auth-java-guide.md](auth-java-guide.md).

@@ -19,3 +19,20 @@ React gọi REST API của Spring Boot cho đăng nhập, tài khoản, câu h�
 - Không công khai API nội bộ cho người dùng cuối.
 
 Các endpoint trong bộ khung chỉ là điểm bắt đầu; cần cập nhật tài liệu cùng lúc với code.
+
+## Hoàn thiện login/session và quyền
+
+Giữ các URL AuthController mới: register/login/logout/me/first-login và admin
+registrations/pending, approve/reject, users, users/{id}/lock. Login nhận
+usernameOrEmail, response token/user thêm expiresAt. Logout giữ HTTP 200.
+Phiên mặc định 24 giờ, một phiên hoạt động kể cả login đồng thời, chỉ hash token
+lưu user_sessions qua V5. Token cũ sinh bởi hệ thống còn hạn được bảo toàn khi nâng cấp.
+
+Thêm GET /api/v1/attempts/{id}/result: kết quả bài hoàn thành, student chủ bài,
+teacher quản lý phòng hoặc admin. Không có đáp án đúng/sai.
+Spring Security bảo vệ route và service; route ngoài hợp đồng mặc định deny.
+API nội bộ cần service token và token user; START_ATTEMPT dùng payload.sessionId,
+ANSWER_UPDATE/SUBMIT_ATTEMPT/VIOLATION/RESUME_ATTEMPT dùng payload.attemptId.
+Đúng quyền nhưng handler thi chưa có trả NOT_IMPLEMENTED.
+
+Chi tiết JSON, HTTP status, setup và curl: [auth-java-guide.md](auth-java-guide.md).

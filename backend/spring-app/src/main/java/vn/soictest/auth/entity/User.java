@@ -1,5 +1,6 @@
 package vn.soictest.auth.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -80,6 +81,7 @@ public class User {
     public String getCccd() { return cccd; }
     public void setCccd(String cccd) { this.cccd = cccd; }
 
+    @JsonIgnore // Phòng vệ nếu entity vô tình được serialize: không công bố hash mật khẩu.
     public String getPasswordHash() { return passwordHash; }
     public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
 
