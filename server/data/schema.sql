@@ -1,0 +1,28 @@
+-- =============================================================================
+-- schema.sql — Định nghĩa các bảng cơ sở dữ liệu SQLite3 cho SOICTest
+-- =============================================================================
+-- Gợi ý các nhóm bảng chính cần thiết kế:
+--
+-- 1. Nhóm Tài khoản & Phiên:
+--    - users (id, username, fullname, email, cccd, password_hash, role, status, is_locked)
+--    - teachers (teacher_id, major, department)
+--    - students (student_id, student_code, major, year_of_study)
+--
+-- 2. Nhóm Ngân hàng câu hỏi & Đề thi:
+--    - courses (id, code, name)
+--    - questions (id, question_type, content, difficulty, course_id, created_by)
+--    - question_options (id, question_id, content, is_correct)
+--    - exams (id, title, course_id, created_by, question_count, duration_minutes, status)
+--    - exam_questions (exam_id, question_id)
+--
+-- 3. Nhóm Phòng thi, Kíp thi & Lượt làm bài:
+--    - exam_rooms (id, room_code, name, mode, visibility, course_id, created_by)
+--    - user_join_rooms (user_id, room_id)
+--    - sessions_in_rooms (id, session_name, room_id, exam_id, start_time, end_time, status)
+--    - attempts (id, user_id, session_id, start_at, end_at, score, status, violation_count)
+--    - answers (id, attempt_id, question_id, selected_option_id, short_answer_text)
+--
+-- 4. Nhóm Nhật ký & Giám sát:
+--    - activity_logs (id, actor_id, action, details, created_at)
+--
+-- (Các thành viên có thể tự do bổ sung cột/bảng theo nhu cầu khi code thực tế)

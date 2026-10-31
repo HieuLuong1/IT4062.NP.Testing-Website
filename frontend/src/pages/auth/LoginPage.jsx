@@ -1,1 +1,0 @@
-export function LoginPage() { return <section className="panel"><h1>Đăng nhập</h1><p>TODO: xây dựng form đăng nhập và kết nối POST /api/v1/auth/login.</p><p>Không lưu mật khẩu hoặc token trong mã nguồn.</p></section>; }

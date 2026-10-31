@@ -1,0 +1,29 @@
+-- =============================================================================
+-- File: server/data/seed_sample.sql
+-- Mục đích: Chứa dữ liệu mẫu (Seed Data) để các thành viên test nhanh tính năng
+--           mà không phải nhập tay lại từ đầu mỗi khi xóa DB.
+-- =============================================================================
+--
+-- GỢI Ý CÁC DỮ LIỆU MẪU NÊN CHUẨN BỊ SẴN TẠI ĐÂY:
+--
+-- 1. Tài khoản mẫu (Users) - Đặt sẵn trạng thái ACTIVE để đăng nhập được ngay:
+--    - 01 Admin      : admin@hust.edu.vn
+--    - 01 Giảng viên : teacher@hust.edu.vn
+--    - 02 Sinh viên  : sv1@sis.hust.edu.vn, sv2@sis.hust.edu.vn
+--    - 01 Sinh viên chờ duyệt (PENDING) để test chức năng duyệt của Admin:
+--                      sv_pending@sis.hust.edu.vn
+--
+-- 2. Ngân hàng câu hỏi mẫu (Questions):
+--    - Khoảng 10-15 câu hỏi thuộc đủ 3 dạng (Chọn 1, Chọn nhiều, Điền từ/số)
+--      và trải đều ở 4 mức độ khó (Dễ, Trung bình, Khó, Cực khó).
+--    - 1-2 câu hỏi có tham số động (VD: "Tính tổng {a} + {b}") để test sinh đề.
+--
+-- 3. Đề thi & Phòng thi mẫu (Exams & ExamRooms):
+--    - 01 Phòng thi chế độ "Luyện tập" (Mã phòng VD: "PRAC01")
+--    - 01 Phòng thi chế độ "Thi thật"  (Mã phòng VD: "EXAM01")
+--
+-- Cách nạp dữ liệu mẫu (khi đã viết xong schema.sql):
+--   sqlite3 server/data/soictest.db < server/data/schema.sql
+--   sqlite3 server/data/soictest.db < server/data/seed_sample.sql
+-- =============================================================================
+

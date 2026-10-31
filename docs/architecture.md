@@ -1,32 +1,15 @@
-# Kiến trúc SOICTest
+# Kiến trúc Hệ thống SOICTest (C TCP Server + SQLite3 + PyQt6 Client)
 
-## 1. Các thành phần
+## 1. Các thành phần chính
 
-- **React:** hiển thị giao diện; gọi REST API cho chức năng quản lý; dùng WebSocket trong phiên thi.
-- **Spring Boot:** xử lý nghiệp vụ, xác thực/phân quyền, REST API và truy cập PostgreSQL. Cùng ứng dụng này có WebSocket Gateway.
-- **WebSocket Gateway:** nhận kết nối từ trình duyệt, mở một TCP connection tới C cho mỗi WebSocket session, chuyển thông điệp hai chiều. Gateway là cầu nối, không phải nơi quyết định điểm hoặc quyền thi.
-- **C TCP Server:** dùng socket API để accept nhiều kết nối từ gateway, đọc/ghi theo giao thức riêng, parse thông điệp và gọi API nội bộ Java khi cần nghiệp vụ.
-- **PostgreSQL:** lưu dữ liệu lâu dài. Spring Boot là thành phần truy cập database.
+- **PyQt6 Desktop Client (`client/`):** Hiển thị giao diện đồ họa hiện đại cho 3 vai trò (`ADMIN`, `TEACHER`, `STUDENT`). Mở kết nối **Raw TCP Socket** trực tiếp tới C Server. Sử dụng `QThread` chạy ngầm để lắng nghe các thông báo đẩy (Server Push) theo thời gian thực và bắt sự kiện mất focus cửa sổ (`WindowDeactivate`) để phát hiện gian lận chuyển màn hình.
+- **C TCP Server (`server/`):** Trọng tâm môn học Lập trình mạng (IT4062). Sử dụng POSIX Socket API và kỹ thuật **I/O Multiplexing `select()` đơn luồng kết hợp bộ đếm thời gian 1 giây (`timeout = 1s`)** để quản lý đồng thời nhiều kết nối, ghép mảnh luồng byte TCP (`\n` framing), thực thi toàn bộ quy tắc nghiệp vụ, điều phối phòng thi và tự động thu bài khi hết giờ.
+- **SQLite3 Database (`server/data/soictest.db`):** Cơ sở dữ liệu quan hệ nhúng trực tiếp vào C Server qua thư viện chuẩn `<sqlite3.h>`, lưu trữ bền vững toàn bộ 15 bảng dữ liệu trong một file duy nhất mà không cần cài đặt Docker hay máy chủ DB rời.
 
-## 2. Luồng chức năng quản lý
+## 2. Luồng giao tiếp mạng
 
-`React → REST Controller → Service → Repository/JPA → PostgreSQL`
+$$\text{PyQt6 GUI (Python)} \overset{\text{Raw TCP Socket (Newline-delimited Protocol)}}{\longleftrightarrow} \text{C TCP Server (select + 1s Timer)} \longleftrightarrow \text{SQLite3 DB}$$
 
-Ví dụ tạo câu hỏi: backend kiểm tra dữ liệu và quyền, lưu câu hỏi, rồi trả kết quả cho frontend.
-
-## 3. Luồng trong phiên thi
-
-`React → WebSocket → Gateway trong Spring Boot → TCP → C Server`
-
-Phản hồi đi ngược lại. C kiểm tra cấu trúc thông điệp và điều phối giao thức. Nếu thông điệp cần kiểm tra giờ thi, quyền tham gia, lưu đáp án hoặc chấm điểm, C gọi API nội bộ Spring Boot. Spring Boot áp dụng quy tắc và cập nhật database.
-
-## 4. Vì sao chia như vậy?
-
-- Trình duyệt không thể mở TCP socket tùy ý; WebSocket là cách trình duyệt kết nối đến Gateway.
-- TCP socket API trong C vẫn được sử dụng trực tiếp ở kết nối Gateway–C, đúng trọng tâm bài tập mạng.
-- Giao thức, xử lý kết nối và phân tích thông điệp nằm trong C; nghiệp vụ và dữ liệu có một nơi sở hữu rõ ràng là Spring Boot.
-- Không để C và Java cùng tự quyết định điểm hoặc cùng ghi database, tránh hai cách xử lý mâu thuẫn.
-
-## 5. Giới hạn của bộ khung
-
-Đây chưa phải hệ thống hoàn chỉnh. Cần triển khai xác thực, kiểm tra quyền, xử lý lỗi/reconnect, idempotency khi lưu đáp án/nộp bài, bảo vệ API nội bộ và kiểm thử tải. Không tin điểm số, user ID hay thời gian do client tự khai.
+- **100% tính năng đi qua TCP Socket:** Từ Đăng ký, Đăng nhập, Admin duyệt tài khoản, Tạo câu hỏi/đề thi/phòng thi cho tới Làm bài, Lưu tạm đáp án, Báo lỗi vi phạm và Xem thống kê đều giao tiếp qua giao thức tầng ứng dụng trên TCP.
+- **Xử lý truyền dòng (Stream Framing):** TCP là giao thức luồng byte (byte-stream), không tự bảo toàn ranh giới bản tin. Mọi gói tin đều kết thúc bằng ký tự `\n`. Cả Server và Client đều duy trì bộ đệm (`stream_buffer`) gom byte từ `recv()` và cắt từng dòng theo `\n`.
+- **Cơ chế Server Push (Broadcast):** Khi Giáo viên phát lệnh bắt đầu thi, khi còn 5 phút/1 phút, khi hết giờ hoặc khi Admin khóa tài khoản, C Server chủ động duyệt mảng `g_clients[]` và bắn gói tin `PUSH_*` trực tiếp qua socket về các Client liên quan.

@@ -22,10 +22,9 @@ $$\text{Người dùng (GUI)} \longrightarrow \text{Client} \overset{\text{Socke
 
 | Thành phần | Thư mục | Công nghệ | Nhiệm vụ chính |
 |---|---|---|---|
-| **Frontend** | `frontend/` | React + Vite | Giao diện đồ họa (GUI) cho 3 vai trò: Admin, Teacher, Student. Gọi HTTP REST API cho các tác vụ quản lý và kết nối WebSocket khi tham gia ca thi. |
-| **Backend & Gateway** | `backend/spring-app/` | Java 21 + Spring Boot | Xử lý logic nghiệp vụ, quản lý tài khoản & phê duyệt đăng ký, chấm điểm, lưu DB. Đóng vai trò **WebSocket-to-TCP Gateway** chuyển đổi thông điệp hai chiều giữa WebSocket (trình duyệt) và TCP Socket (Server C), đồng thời cung cấp API nội bộ cho Server C gọi sang. |
-| **Network Server** | `network-c/` | C11 + POSIX Socket | **Trọng tâm môn IT4062:** Quản lý kết nối TCP (I/O Multiplexing bằng `select()`), xử lý truyền dòng byte stream (`\n` framing), kiểm tra định dạng bản tin JSON và điều phối luồng thi thời gian thực. |
-| **Database** | PostgreSQL | PostgreSQL + Flyway | Lưu trữ cơ sở dữ liệu bền vững. Chỉ Spring Boot trực tiếp kết nối và đọc/ghi dữ liệu vào Database. |
+| **Desktop GUI Client** | `client/` | Python 3 + PyQt6 + Matplotlib | Giao diện đồ họa (GUI) cho 3 vai trò: Admin, Teacher, Student. Mở kết nối **Raw TCP Socket** trực tiếp tới C Server, dùng `QThread` nhận thông báo đẩy thời gian thực và bắt sự kiện mất focus cửa sổ (`WindowDeactivate`) để chống gian lận. |
+| **Core Network Server** | `server/` | C11 + POSIX TCP Socket | **Trọng tâm môn IT4062:** Quản lý đa kết nối TCP bằng I/O Multiplexing (`select()` kết hợp bộ đếm 1 giây), xử lý truyền dòng byte stream (`\n` framing), thực thi toàn bộ giao thức ứng dụng, quản lý phòng thi, chấm điểm và tự động thu bài. |
+| **Embedded Database** | `server/data/` | SQLite3 (`<sqlite3.h>`) | Lưu trữ cơ sở dữ liệu quan hệ bền vững trong 1 file duy nhất (`soictest.db`), tích hợp trực tiếp vào C Server qua C API mà không cần cài đặt Docker. |
 
 ---
 
