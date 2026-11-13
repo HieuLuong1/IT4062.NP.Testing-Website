@@ -56,7 +56,7 @@ void protocolDispatch(ClientSession *client, const char *line, char *resp, size_
             snprintf(resp, resp_size, "ERR|INVALID_PARAMS");
             return;
         }
-        auth_login(fields[1], fields[2], resp, resp_size); 
+        auth_login(client, fields[1], fields[2], resp, resp_size); 
         return; 
     }
     // Xử lí đối với các lệnh đã đăng nhập thành công 
