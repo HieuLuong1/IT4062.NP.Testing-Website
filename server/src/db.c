@@ -345,5 +345,9 @@ int db_user_get_list(const char *status_filter, UserRecord *users, int max_users
 
     sqlite3_finalize(stmt);
     if (out_count) *out_count = count;
+    sqlite3_exec(g_db, "PRAGMA foreign_keys = ON;", NULL, NULL, NULL);
+    sqlite3_exec(g_db, "PRAGMA journal_mode = WAL;", NULL, NULL, NULL);
+    sqlite3_exec(g_db, "PRAGMA synchronous = NORMAL;", NULL, NULL, NULL);
+    sqlite3_busy_timeout(g_db, 5000);
     return 0;
 }

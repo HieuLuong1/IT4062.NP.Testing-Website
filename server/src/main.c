@@ -45,6 +45,10 @@ int main(int argc, char *argv[]){
         sessionReset(&g_clients[i]);
         g_last_active[i] = 0; 
     }
+    if(db_init(DB_FILE_PATH) < 0){
+        fprintf("Cannot open DB");
+        return 1;
+    }
     int listener_fd = socket(AF_INET, SOCK_STREAM, 0);
     if(listener_fd < 0){
         perror("socket");
@@ -148,6 +152,7 @@ int main(int argc, char *argv[]){
         }
     }
     close(listener_fd);
+    db_close();
     return 0;
 }
 
