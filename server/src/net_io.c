@@ -54,7 +54,7 @@ int sessionHandleStream(ClientSession *client){
         return -1;
     }
     if(client->recv_len + (int)n >= BUFFER_SIZE){
-        sendLine(client->fd, "ERR Line Is Too Long");
+        sendLine(client->fd, "ERR|LINE_TOO_LONG");
         return -1;
     }
     // Ghép n bytes mới đọc được hợp lệ vào đuôi của buffer 
@@ -67,7 +67,7 @@ int sessionHandleStream(ClientSession *client){
         int lineBytes = (int)(newLinePtr - client->recv_buf) + 1; 
         char line[MAX_LINE_LEN] = {0};
         if(lineBytes >= MAX_LINE_LEN){
-            sendLine(client->fd, "ERR Command Too Long");
+            sendLine(client->fd, "ERR|COMMAND_TOO_LONG");
             return -1; 
         }
         memcpy(line, client->recv_buf, (size_t)lineBytes);
