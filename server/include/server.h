@@ -26,9 +26,9 @@
 
 /* ---- Cấu hình hệ thống & mạng ---- */
 #define DEFAULT_PORT       8080
-#define MAX_CLIENTS        64
-#define BUFFER_SIZE        4096
-#define MAX_LINE_LEN       2048
+#define MAX_CLIENTS        600
+#define BUFFER_SIZE        65536 // 64KB 
+#define MAX_LINE_LEN       65536
 #define DB_FILE_PATH       "data/soictest.db"
 #define SCHEMA_FILE_PATH   "data/schema.sql"
 #define SEED_FILE_PATH     "data/seed_sample.sql"
