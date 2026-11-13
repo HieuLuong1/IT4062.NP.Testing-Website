@@ -1,42 +1,154 @@
-/*
- * =============================================================================
- * File: server/src/main.c
- * Mục đích: Điểm khởi chạy (Entry Point) và Vòng lặp sự kiện mạng chính (Event Loop).
- * =============================================================================
- *
- * LUỒNG PHỐI HỢP (DATA FLOW):
- *   [Khởi tạo DB (db.c)]
- *         |
- *         v
- *   [Mở TCP Socket lắng nghe] ---> [Vòng lặp select() / poll()]
- *                                       |-- Có kết nối mới -> accept() & lưu vào danh sách Client
- *                                       |-- Có dữ liệu đến -> recv() vào buffer riêng của Client
- *                                       |                     -> Khi gặp '\n', chuyển chuỗi cho protocol.c
- *                                       |-- Mỗi 1 giây (timeout của select) -> Gọi hàm kiểm tra
- *                                           đếm ngược & tự thu bài hết giờ ở exam_session.c
- *
- * GỢI Ý TRIỂN KHAI:
- * 1. Khởi tạo Socket:
- *    - Dùng socket(AF_INET, SOCK_STREAM, 0), bật SO_REUSEADDR để tránh lỗi
- *      "Address already in use" khi bật/tắt server liên tục lúc debug.
- * 2. Đa hợp I/O (I/O Multiplexing):
- *    - Khuyến khích dùng select() hoặc poll() kết hợp mảng quản lý các Client
- *      đang kết nối. Cách này giúp Server dễ dàng duyệt qua danh sách Client
- *      trong cùng 1 phòng thi để gửi thông báo đồng loạt (Broadcast / Server Push)
- *      mà không lo xung đột luồng (race condition).
- * 3. Xử lý bộ đệm TCP (Stream Buffering):
- *    - Lưu ý TCP là dòng byte liên tục (1 lần recv() có thể chứa nửa câu lệnh,
- *      hoặc 2 câu lệnh dính liền nhau). Hãy cộng dồn byte vào buffer của từng
- *      Client và cắt theo ký tự '\n' trước khi đẩy sang protocol.c.
- * =============================================================================
- */
-
 #include <stdio.h>
-#include "../include/server.h"
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h> // Cung cấp close() để đóng socket tránh rò rỉ dữ liệu 
+#include <fcntl.h> // Cấu hình non blocking với cờ O_NONBLOCK để không bị treo khi accept 
+#include <errno.h> 
+#include <time.h>
+#include <sys/types.h> // Cung cấp các kiểu dữ liệu hệ thống
+#include <sys/socket.h> 
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <poll.h> // Sử dụng cơ chế poll thay vì select 
 
-int main(int argc, char *argv[]) {
-    (void)argc;
-    (void)argv;
-    printf("[SOICTest] C TCP Server skeleton ready.\n");
+#include "server.h"
+#include "net_io.h"
+
+#define IDLE_LONGEST_TIMEOUT 60 // Ngưỡng lâu nhất để giữ gói tin 
+
+static ClientSession g_clients[MAX_CLIENTS]; 
+static time_t g_last_active[MAX_CLIENTS]; // Mảng lưu mốc thời gian cuối cùng của người dùng 
+
+static int setNonBlocking(int fd){
+    // Đọc toàn bộ cờ hiện tại trong hệ thống
+    int flags = fcntl(fd, F_GETFL, 0);
+    if(flags < 0) return -1; 
+    return fcntl(fd, F_SETFL, flags | O_NONBLOCK); 
+}
+
+// pfds: Mảng theo dõi sự kiện của poll 
+static void closeClientSlot(struct pollfd *pfds, int slotIdx, const char *reason){
+    int fd = pfds[slotIdx + 1].fd; 
+    if(fd >= 0){
+        printf("DISCONNECT fd = %d reason = %s", slotIdx, reason); 
+        close(fd);
+        pfds[slotIdx + 1].fd = -1;
+        pfds[slotIdx + 1].revents = 0; 
+    }
+    sessionReset(&g_clients[slotIdx]); // Xóa trạng thái đăng nhập, set fd = -1 đối với client ở vị trí đó 
+    g_last_active[slotIdx] = 0; 
+}
+
+int main(int argc, char *argv[]){
+    int port = (argc > 1) ? atoi(argv[1]) : DEFAULT_PORT; 
+    for(int i = 0; i < MAX_CLIENTS; i++){
+        sessionReset(&g_clients[i]);
+        g_last_active[i] = 0; 
+    }
+    int listener_fd = socket(AF_INET, SOCK_STREAM, 0);
+    if(listener_fd < 0){
+        perror("socket");
+        return 1; 
+    }
+    // Cho phép sử dụng lại địa chỉ server cũ nếu bị dừng đột ngột tránh TIME WAIT 
+    int opt = 1; 
+    setsockopt(listener_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)); 
+    
+    if(setNonBlocking(listener_fd) < 0){
+        perror("O_NONBLOCK listener_fd"); 
+        close(listener_fd); 
+        return 1; 
+    }
+    struct sockaddr_in server_addr; 
+    memset(&server_addr, 0, sizeof(server_addr)); 
+    server_addr.sin_family = AF_INET; // IPv4 
+    server_addr.sin_addr.s_addr = INADDR_ANY; 
+    server_addr.sin_port = htons(port); 
+
+    if(bind(listener_fd, (struct sockaddr *)&server_addr, sizeof(server_addr)) < 0){
+        perror("bind");
+        close(listener_fd);
+        return 1; 
+    }
+    if(listen(listener_fd, 501) < 0){
+        perror("listen");
+        close(listener_fd);
+        return 1; 
+    }
+    printf("Server is running on port %d\n", port);
+    // Cơ chế poll 
+    struct pollfd pfds[MAX_CLIENTS + 1]; 
+    pfds[0].fd = listener_fd; 
+    pfds[0].events = POLLIN; // Quan tâm sự kiện có kết nối tới 
+    for(int i = 1; i <= MAX_CLIENTS; i++){
+        pfds[i].fd = -1;
+        pfds[i].events = POLLIN;  
+    } 
+    while(1){
+        // ready để lưu số lượng socket đang có sự kiện xảy ra
+        // Tự động sau 5000ms sẽ tự động gọi server dậy 
+        int ready = poll(pfds, MAX_CLIENTS + 1, 5000); 
+        if(ready < 0){
+            if(errno == EINTR) continue; 
+            perror("poll");
+            break;
+        }
+        time_t now = time(NULL);
+        if(ready > 0 && (pfds[0].revents & POLLIN)){
+            while(1){
+                struct sockaddr_in cli_addr; 
+                socklen_t cli_len = sizeof(cli_addr); 
+                int new_fd = accept(listener_fd, (struct sockaddr *)&cli_addr, &cli_len); 
+                if(new_fd < 0){
+                    if(errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) break; 
+                    perror("accept");
+                    break; 
+                } 
+                if(setNonBlocking(new_fd) < 0){
+                    close(new_fd);
+                    continue; 
+                }
+                int added = 0; 
+                for(int i = 0; i < MAX_CLIENTS; i++){
+                    if(g_clients[i].fd < 0){
+                        sessionReset(&g_clients[i]);
+                        g_clients[i].fd = new_fd;
+                        g_last_active[i] = now; 
+                        pfds[i + 1].fd = new_fd; 
+                        pfds[i + 1].events = POLLIN; 
+                        added = 1; 
+                        printf("CONNECTED %s:%d (fd=%d) to slot %d\n", inet_ntoa(cli_addr.sin_addr), ntohs(cli_addr.sin_port), new_fd, i);
+                        break;
+                    }
+                }
+                if(!added){
+                    sendLine(new_fd, "ERR|SERVER_FULL");
+                    close(new_fd);
+                }
+            }
+            ready--;
+        }
+        for(int i = 0; i < MAX_CLIENTS && ready > 0; i++){
+            if(pfds[i + 1].fd < 0 || pfds[i + 1].revents == 0) continue; 
+            ready--; // Ngoài pfds[0] mọi pfds chỉ quản lí 1 socket nên mỗi lần thực thi đều giảm ready đi 1 đơn vị 
+            if(pfds[i + 1].revents & (POLLIN | POLLHUP | POLLERR)){
+                int status = sessionHandleStream(&g_clients[i]);
+                if(status > 0) g_last_active[i] = now; 
+                else if(status == 0) closeClientSlot(pfds, i, "Client stop connecting"); 
+                else closeClientSlot(pfds, i, "Error from client"); 
+            }
+        }
+        for(int i = 0; i < MAX_CLIENTS; i++){
+            if(g_clients[i].fd >= 0 && g_clients[i].recv_len > 0){
+                if(now - g_last_active[i] > IDLE_LONGEST_TIMEOUT){
+                    sendLine(g_clients[i].fd, "ERR|TIMEOUT"); 
+                    closeClientSlot(pfds, i, "Timeout incompleted packet");
+                }
+            }
+        }
+    }
+    close(listener_fd);
     return 0;
 }
+
+

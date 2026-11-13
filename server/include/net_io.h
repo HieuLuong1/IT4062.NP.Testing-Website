@@ -6,4 +6,6 @@ void sessionReset(ClientSession *client);
 ssize_t sendAll(int fd, const void *buf, size_t len);
 int sendLine(int fd, const char *line);
 int sessionHandleStream(ClientSession *client);
+void protocolDispatch(ClientSession *client, const char *line, char *resp, size_t resp_size); 
+
 #endif 
