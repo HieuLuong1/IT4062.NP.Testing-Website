@@ -3,6 +3,7 @@
 #include <string.h>
 #include "server.h"
 #include "exam_room.h"
+#include "logger.h"
 #include <limits.h>
 
 static int splitFields(char *str, char delim, char *fields[], int maxFields){
@@ -21,10 +22,11 @@ static int splitFields(char *str, char delim, char *fields[], int maxFields){
 
 void protocolDispatch(ClientSession *client, const char *line, char *resp, size_t resp_size){
     if(!client || !line || !resp || resp_size == 0) return; 
+    int uid = client->is_authenticated ? client->user_id : -1; 
+    loggerWrite(LOG_DEBUG, "REQ", client->fd, uid, "CMD_RECV", "RECEIVED", "%s", line);
     resp[0] = '\0';
     if (resp_size > INT_MAX) return;
-    /* Adapter cho client/auth hiện dùng khoảng trắng, giữ nguyên nghiệp vụ auth.
-     * Các lệnh dạng | phía dưới vẫn được hỗ trợ để tương thích protocol mới. */
+
     if (!strncmp(line, "LOGIN ", 6)) {
         auth_handle_login(client, line + 6, resp, (int)resp_size);
         return;
@@ -90,7 +92,7 @@ void protocolDispatch(ClientSession *client, const char *line, char *resp, size_
         snprintf(resp, resp_size, "ERR|UNAUTHORISED");
         return;
     }
-    //LOGOUT 
+    // LOGOUT 
     if(strcmp(cmd, "LOGOUT") == 0){
         auth_handle_logout(client, resp, (int)resp_size);
         return; 

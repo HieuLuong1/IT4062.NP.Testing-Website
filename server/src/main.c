@@ -13,6 +13,7 @@
 
 #include "server.h"
 #include "net_io.h"
+#include "logger.h"
 
 #define IDLE_LONGEST_TIMEOUT 60 // Ngưỡng lâu nhất để giữ gói tin 
 
@@ -35,6 +36,7 @@ static void closeClientSlot(struct pollfd *pfds, int slotIdx, const char *reason
         pfds[slotIdx + 1].fd = -1;
         pfds[slotIdx + 1].revents = 0; 
     }
+    loggerWrite(LOG_INFO, "NET", fd, -1, "CLIENT_DISCONNECT", "OK", "DISCONNECT fd = %d reason = %s", slotIdx, reason);
     sessionReset(&g_clients[slotIdx]); // Xóa trạng thái đăng nhập, set fd = -1 đối với client ở vị trí đó 
     g_last_active[slotIdx] = 0; 
 }
@@ -47,6 +49,10 @@ int main(int argc, char *argv[]){
     }
     if(db_init(DB_FILE_PATH) < 0){
         fprintf(stderr, "Cannot open DB\n"); /* Đúng chữ ký fprintf để server build được. */
+        return 1;
+    }
+    if(loggerInit("server.log") != 0){
+        fprintf(stderr, "Cannot open log file\n");
         return 1;
     }
     int listener_fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -80,6 +86,7 @@ int main(int argc, char *argv[]){
         return 1; 
     }
     printf("Server is running on port %d\n", port);
+    loggerWrite(LOG_INFO, "SYS", listener_fd, -1, "SERVER_START", "OK", "Server is running on port %d", port);
     // Cơ chế poll 
     struct pollfd pfds[MAX_CLIENTS + 1]; 
     pfds[0].fd = listener_fd; 
@@ -95,6 +102,7 @@ int main(int argc, char *argv[]){
         if(ready < 0){
             if(errno == EINTR) continue; 
             perror("poll");
+            loggerWrite(LOG_ERROR, "SYS", listener_fd, -1, "SERVER_POLL", "FAIL", NULL);
             break;
         }
         time_t now = time(NULL);
@@ -106,6 +114,7 @@ int main(int argc, char *argv[]){
                 if(new_fd < 0){
                     if(errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) break; 
                     perror("accept");
+                    loggerWrite(LOG_ERROR, "SYS", listener_fd, -1, "SERVER_ACCEPT", "FAIL", NULL); 
                     break; 
                 } 
                 if(setNonBlocking(new_fd) < 0){
@@ -122,11 +131,13 @@ int main(int argc, char *argv[]){
                         pfds[i + 1].events = POLLIN; 
                         added = 1; 
                         printf("CONNECTED %s:%d (fd=%d) to slot %d\n", inet_ntoa(cli_addr.sin_addr), ntohs(cli_addr.sin_port), new_fd, i);
+                        loggerWrite(LOG_INFO, "NET", new_fd, -1, "CLIENT_CONNECT", "OK", "CONNECTED %s:%d (fd=%d) to slot %d\n", inet_ntoa(cli_addr.sin_addr), ntohs(cli_addr.sin_port), new_fd, i);
                         break;
                     }
                 }
                 if(!added){
                     sendLine(new_fd, "ERR|SERVER_FULL");
+                    loggerWrite(LOG_WARN, "NET", new_fd, -1, "CLIENT_CONNECT", "FAIL", "Server Is Full");
                     close(new_fd);
                 }
             }
@@ -152,6 +163,8 @@ int main(int argc, char *argv[]){
         }
     }
     close(listener_fd);
+    loggerWrite(LOG_INFO, "SYS", listener_fd, -1, "SERVER_STOP", "OK", "Server Is Stopped");
+    loggerClose();
     db_close();
     return 0;
 }

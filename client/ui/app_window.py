@@ -3,16 +3,18 @@ from PyQt6.QtWidgets import QMainWindow, QWidget, QVBoxLayout, QStackedWidget, Q
 from ui.components.navigation_bar import NavigationBar
 from ui.teacher_view import TeacherView
 
+
 class AppWindow(QMainWindow):
     logout_requested = pyqtSignal()
 
-    def __init__(self, network=None, user_info=None):
+    def __init__(self, network=None, user_info=None, w: int = 1080, h: int = 700):
         super().__init__()
         self.network = network
         self.user_info = user_info or {"email": "user@sis.hust.edu.vn", "role": "STUDENT", "name": "Sinh viên"}
 
         self.setWindowTitle("SOICTest - Hệ thống thi trắc nghiệm")
-        self.resize(1000, 680)
+        self.resize(w, h)
+        self.setMinimumSize(960, 640)
 
         # Container chính
         central_widget = QWidget()
@@ -39,7 +41,7 @@ class AppWindow(QMainWindow):
         self.student_view.setStyleSheet("font-size: 16px; background-color: #f7f9fa;")
 
         # Màn hình giảng viên
-        self.teacher_view = TeacherView(self.network)  # Truyền kết nối đang dùng vào form tạo phòng.
+        self.teacher_view = TeacherView(self.network)
 
         # Màn hình admin
         self.admin_view = QLabel("Admin View: Quản trị tài khoản & Xem log hệ thống")
@@ -66,5 +68,5 @@ class AppWindow(QMainWindow):
 
     def closeEvent(self, event):
         """Kết thúc yêu cầu tạo phòng trước khi giải phóng cửa sổ."""
-        self.teacher_view.wait_for_request()  # Không hủy cửa sổ khi worker tạo phòng còn chạy.
+        self.teacher_view.wait_for_request()
         super().closeEvent(event)

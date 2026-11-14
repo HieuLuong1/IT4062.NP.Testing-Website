@@ -29,6 +29,7 @@ class NetworkClient:
         try:
             # 1. Gửi gói tin
             message = raw_cmd.strip() + "\n"  # LF đánh dấu hết một bản tin trên luồng TCP.
+            print(f"[Client -> Server] {message.strip()}", flush=True)
             self.sock.sendall(message.encode("utf-8"))  # Mã hóa tiếng Việt thành byte, gửi đủ toàn bộ yêu cầu.
 
             # 2. Nhận dòng phản hồi từ Server
@@ -41,6 +42,7 @@ class NetworkClient:
                     raise ValueError("Phản hồi vượt giới hạn 64 KiB")
 
             line, self._recv_buffer = self._recv_buffer.split(b"\n", 1)  # Lấy một dòng, giữ phần dư.
+            print(f"[Server -> Client] {line.decode('utf-8').rstrip(chr(13))}", flush=True)
             return line.decode("utf-8").rstrip("\r")  # Chỉ giải mã khi đã nhận đủ dòng; chấp nhận CRLF.
         except socket.timeout:
             # Bỏ kết nối để phản hồi đến muộn không bị nhận nhầm cho lệnh sau.

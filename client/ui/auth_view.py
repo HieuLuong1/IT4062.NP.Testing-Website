@@ -1,9 +1,10 @@
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
-    QWidget, QLabel, QVBoxLayout, QHBoxLayout, 
+    QWidget, QLabel, QVBoxLayout, QHBoxLayout,
     QComboBox, QMessageBox, QStackedWidget
 )
 from ui.components.custom_inputs import StyledLineEdit, PrimaryButton
+
 
 class LoginForm(QWidget):
     """Component Form đăng nhập."""
@@ -12,7 +13,7 @@ class LoginForm(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setFixedWidth(400)
+        self.setMinimumWidth(440)
         layout = QVBoxLayout(self)
         layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.setSpacing(16)
@@ -23,7 +24,7 @@ class LoginForm(QWidget):
 
         self.txt_email = StyledLineEdit("Email (@sis.hust.edu.vn)")
         self.txt_pwd = StyledLineEdit("Mật khẩu", is_password=True)
-        
+
         btn_submit = PrimaryButton("Đăng nhập")
         btn_submit.clicked.connect(self._on_submit)
 
@@ -53,7 +54,7 @@ class RegisterForm(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setFixedWidth(400)
+        self.setMinimumWidth(440)
         layout = QVBoxLayout(self)
         layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.setSpacing(14)
@@ -107,10 +108,11 @@ class AuthView(QWidget):
     login_requested = pyqtSignal(str, str)
     register_requested = pyqtSignal(str, str, str, str)
 
-    def __init__(self, w: int = 900, h: int = 600):
+    def __init__(self, w: int = 1080, h: int = 700):
         super().__init__()
         self.setWindowTitle("SOICTest - Xác thực tài khoản")
-        self.setFixedSize(w, h)
+        self.resize(w, h)
+        self.setMinimumSize(960, 640)
 
         self.stack = QStackedWidget(self)
         self.login_form = LoginForm()
@@ -128,6 +130,7 @@ class AuthView(QWidget):
         self.register_form.submit_register.connect(self.register_requested.emit)
 
         layout = QHBoxLayout(self)
+        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addStretch()
         layout.addWidget(self.stack)
         layout.addStretch()

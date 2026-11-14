@@ -1,4 +1,5 @@
 #include "net_io.h"
+#include "logger.h"
 #include <sys/socket.h>
 #include <errno.h>
 
@@ -78,7 +79,11 @@ int sessionHandleStream(ClientSession *client){
             char resp[BUFFER_SIZE] = {0};
             // Gọi đến hàm Dispatch để xử lí ý nghĩa câu lệnh, kết quả trả vào xâu resp 
             protocolDispatch(client, line, resp, sizeof(resp));
-
+            int uid = client->is_authenticated ? client->user_id : -1; 
+            if(strncmp(resp, "OK", 2) == 0 || strncmp(resp, "PONG", 4) == 0){
+                loggerWrite(LOG_INFO, "NET", client->fd, uid, "RESP", "OK", "%s", resp);
+            }
+            else loggerWrite(LOG_WARN, "NET", client->fd, uid, "RESP", "FAIL", "%s", resp); 
             if(strlen(resp) > 0 && sendLine(client->fd, resp) < 0) return -1; 
         }
         int remaining = client->recv_len - lineBytes; 

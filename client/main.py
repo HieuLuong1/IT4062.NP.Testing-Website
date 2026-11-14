@@ -1,4 +1,10 @@
+import os
 import sys
+
+# Ép dùng X11/XWayland trên WSLg để lệnh move(x, y) căn giữa hoạt động chuẩn
+if "WAYLAND_DISPLAY" in os.environ:
+    os.environ["QT_QPA_PLATFORM"] = "xcb"
+
 from PyQt6.QtWidgets import QApplication, QMessageBox
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtCore import QTimer
@@ -8,6 +14,7 @@ from ui.auth_view import AuthView
 from ui.app_window import AppWindow
 from network import NetworkClient
 
+
 class AppController:
     def __init__(self):
         # 1. Khởi tạo đối tượng mạng kết nối tới Server C
@@ -15,18 +22,15 @@ class AppController:
 
         # 2. Tính kích thước cửa sổ chuẩn theo màn hình
         screen = QGuiApplication.primaryScreen().availableGeometry()
-        app_w = max(960, int(screen.width() * 0.55))
-        app_h = max(640, int(screen.height() * 0.70))
-        splash_w = int(app_w * 0.65)
-        splash_h = int(app_h * 0.60)
+        self.app_w = max(1080, int(screen.width() * 0.65))
+        self.app_h = max(700, int(screen.height() * 0.75))
+        splash_w = int(self.app_w * 0.60)
+        splash_h = int(self.app_h * 0.55)
 
         # 3. Khởi tạo views
         self.splash = SplashScreen(w=splash_w, h=splash_h)
-        self.auth_win = AuthView(w=app_w, h=app_h)
+        self.auth_win = AuthView(w=self.app_w, h=self.app_h)
         self.app_win = None
-
-        self._center_window(self.splash)
-        self._center_window(self.auth_win)
 
         # Kết nối sự kiện đăng nhập / đăng ký từ AuthView
         self.auth_win.login_requested.connect(self._handle_login)
@@ -34,13 +38,13 @@ class AppController:
 
     def _center_window(self, widget):
         screen = QGuiApplication.primaryScreen().availableGeometry()
-        x = screen.x() + (screen.width() - widget.width()) // 2
-        y = screen.y() + (screen.height() - widget.height()) // 2
-        widget.move(x, y)
+        geo = widget.frameGeometry()
+        geo.moveCenter(screen.center())
+        widget.move(geo.topLeft())
 
     def start(self):
         self.splash.show()
-        # Thử kết nối TCP ở chế độ nền trong lúc chờ Splash Screen chạy
+        self._center_window(self.splash)
         QTimer.singleShot(500, self._init_network)
         QTimer.singleShot(2000, self._show_auth)
 
@@ -51,9 +55,9 @@ class AppController:
     def _show_auth(self):
         self.splash.finish(self.auth_win)
         self.auth_win.show()
+        self._center_window(self.auth_win)
 
     def _handle_login(self, email: str, pwd: str):
-        # Gọi login thực qua network.py
         res = self.network.login(email, pwd)
         if res.get("success"):
             user_info = {
@@ -76,28 +80,38 @@ class AppController:
         res = self.network.register(email, pwd, name, role)
         if res.get("success"):
             QMessageBox.information(self.auth_win, "Thành công", "Đăng ký tài khoản thành công! Bạn có thể đăng nhập ngay.")
-            self.auth_win.stack.setCurrentIndex(0) # Quay về form login
+            self.auth_win.stack.setCurrentIndex(0)
         else:
             QMessageBox.critical(self.auth_win, "Lỗi đăng ký", f"Không thể đăng ký: {res.get('message')}")
 
     def _show_app_window(self, user_info: dict):
         self.auth_win.hide()
-        self.app_win = AppWindow(network=self.network, user_info=user_info)
+        self.app_win = AppWindow(
+            network=self.network,
+            user_info=user_info,
+            w=self.app_w,
+            h=self.app_h
+        )
         self.app_win.logout_requested.connect(self._handle_logout)
-        self._center_window(self.app_win)
         self.app_win.show()
+        self._center_window(self.app_win)
 
     def _handle_logout(self):
         if self.app_win:
             self.app_win.close()
             self.app_win = None
+        self.network.close()
+        self.network.connect()
         self.auth_win.show()
+        self._center_window(self.auth_win)
+
 
 def main():
     app = QApplication(sys.argv)
     controller = AppController()
     controller.start()
     sys.exit(app.exec())
+
 
 if __name__ == "__main__":
     main()

@@ -1,6 +1,6 @@
 CC      = gcc
 CFLAGS  = -Wall -Wextra -std=c11 -Iinclude -g -MMD -MP
-LDFLAGS = -Llib -lsqlite3 -lm -Wl,-rpath,'$$ORIGIN/../lib'
+LDFLAGS = -lsqlite3 -lm
 
 SRC_DIR = src
 OBJ_DIR = obj
