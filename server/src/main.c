@@ -46,7 +46,7 @@ int main(int argc, char *argv[]){
         g_last_active[i] = 0; 
     }
     if(db_init(DB_FILE_PATH) < 0){
-        fprintf("Cannot open DB");
+        fprintf(stderr, "Cannot open DB\n"); /* Đúng chữ ký fprintf để server build được. */
         return 1;
     }
     int listener_fd = socket(AF_INET, SOCK_STREAM, 0);

@@ -39,4 +39,6 @@
  * =============================================================================
  */
 
+/* Chức năng tạo phòng được tách sang exam_room.c để không trộn với câu hỏi/đề.
+ * API tích hợp: exam_room.h, hàm room_handle_create(). */
 #include "../include/server.h"

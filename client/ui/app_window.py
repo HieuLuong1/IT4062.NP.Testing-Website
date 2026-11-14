@@ -1,6 +1,7 @@
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QMainWindow, QWidget, QVBoxLayout, QStackedWidget, QLabel
 from ui.components.navigation_bar import NavigationBar
+from ui.teacher_view import TeacherView
 
 class AppWindow(QMainWindow):
     logout_requested = pyqtSignal()
@@ -38,8 +39,7 @@ class AppWindow(QMainWindow):
         self.student_view.setStyleSheet("font-size: 16px; background-color: #f7f9fa;")
 
         # Màn hình giảng viên
-        self.teacher_view = QLabel("Teacher View: Quản lý ngân hàng câu hỏi & Đề thi")
-        self.teacher_view.setStyleSheet("font-size: 16px; background-color: #f7f9fa;")
+        self.teacher_view = TeacherView(self.network)  # Truyền kết nối đang dùng vào form tạo phòng.
 
         # Màn hình admin
         self.admin_view = QLabel("Admin View: Quản trị tài khoản & Xem log hệ thống")
@@ -63,3 +63,8 @@ class AppWindow(QMainWindow):
             print("[Nav Event] Người dùng chọn: Phòng thi của bạn")
         elif target == "PRACTICE":
             print("[Nav Event] Người dùng chọn: Phòng luyện tập chung")
+
+    def closeEvent(self, event):
+        """Kết thúc yêu cầu tạo phòng trước khi giải phóng cửa sổ."""
+        self.teacher_view.wait_for_request()  # Không hủy cửa sổ khi worker tạo phòng còn chạy.
+        super().closeEvent(event)

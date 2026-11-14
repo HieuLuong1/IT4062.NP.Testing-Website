@@ -26,6 +26,14 @@
 static sqlite3 *g_db = NULL;
 
 /**
+ * @brief Cho handler tạo phòng mượn kết nối SQLite do db_init() mở.
+ * @return Kết nối dùng chung hoặc NULL nếu chưa khởi tạo. Không đóng ở caller.
+ */
+sqlite3 *db_get_connection(void) {
+    return g_db;
+}
+
+/**
  * @brief Đọc toàn bộ nội dung một file văn bản vào bộ nhớ động.
  *
  * @param path Đường dẫn file cần đọc.
@@ -133,6 +141,7 @@ void db_close(void) {
  */
 int db_user_find_by_email(const char *email, UserRecord *out_user) {
     if (!g_db || !email) return -1;
+    if (out_user) memset(out_user, 0, sizeof(*out_user)); /* Bảo đảm chuỗi đọc bằng strncpy có NUL. */
 
     const char *sql = "SELECT user_id, username, password_hash, fullname, role, status, created_at "
                       "FROM users WHERE username = ? LIMIT 1;";
@@ -175,6 +184,7 @@ int db_user_find_by_email(const char *email, UserRecord *out_user) {
  */
 int db_user_find_by_id(int user_id, UserRecord *out_user) {
     if (!g_db || user_id <= 0) return -1;
+    if (out_user) memset(out_user, 0, sizeof(*out_user)); /* Tránh ký tự rác khi đọc tài khoản cho phiên đăng nhập. */
 
     const char *sql = "SELECT user_id, username, password_hash, fullname, role, status, created_at "
                       "FROM users WHERE user_id = ? LIMIT 1;";

@@ -65,6 +65,8 @@ typedef struct {
 /* ---- Module CSDL (db.c) ---- */
 int  db_init(const char *db_path);
 void db_close(void);
+/* Mượn kết nối dùng chung; module gọi không được tự sqlite3_close(). */
+sqlite3 *db_get_connection(void);
 int  db_user_find_by_email(const char *email, UserRecord *out_user);
 int  db_user_find_by_id(int user_id, UserRecord *out_user);
 int  db_user_create(const char *email, const char *pwd_hash, const char *fullname, const char *role, int *out_user_id);
@@ -80,7 +82,7 @@ void auth_handle_admin_list(ClientSession *client, const char *params, char *res
 void auth_handle_admin_action(ClientSession *client, const char *cmd, const char *params, char *resp, int resp_cap);
 
 /* ---- Module Giao thức mạng (protocol.c) ---- */
-void protocol_dispatch(ClientSession *client, const char *line, char *resp, int resp_cap);
+void protocolDispatch(ClientSession *client, const char *line, char *resp, size_t resp_size);
 
 /* ---- Module Quản lý kết nối Client (main.c) ---- */
 ClientSession *client_find_by_user_id(int user_id);

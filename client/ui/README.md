@@ -1,0 +1,27 @@
+# Cách ghép các thành phần giao diện
+
+`AppWindow` là cửa sổ chính. Các trang được đặt trong `QStackedWidget`, còn
+`NavigationBar` nằm bên trên và được dùng chung giữa các vai trò.
+
+```text
+AppWindow
+├── NavigationBar
+│   ├── TopBar                 logo, hồ sơ, thông báo, đăng xuất
+│   │   └── icon_buttons.py    các icon vẽ bằng QPainter
+│   └── RoomNavigation         thanh danh mục và nhãn vai trò
+│       └── RoomMenuButton     menu ba gạch chọn danh mục phòng
+└── TeacherView                ghép form và điều phối yêu cầu
+    ├── RoomForm               ô nhập, lựa chọn, nút, thông báo và mã phòng
+    │   └── custom_inputs.py   input/nút dùng chung với đăng nhập, đăng ký
+    └── CreateRoomWorker       tác vụ mạng ở luồng phụ (client/workers/)
+```
+
+- File trong `components/` chỉ quản lý hiển thị và phát signal; không mở socket
+  hay truy vấn database. Có thể import riêng TopBar hoặc RoomForm ở trang khác.
+- `NavigationBar` ghép hai thanh và giữ nguyên các signal đang được AppWindow
+  sử dụng. Xác nhận đăng xuất và hộp thoại hồ sơ vẫn được xử lý ở đây.
+- `TeacherView` nhận `RoomForm.create_requested`, lấy dữ liệu và chạy worker.
+  Worker trả dictionary qua signal, view cập nhật kết quả trên form.
+- Menu hiện tại là menu thả xuống ở nút ba gạch, chưa phải sidebar dọc.
+- Các chương trình test tạo phòng vẫn dùng TeacherView như trước; việc tách file
+  không thay đổi giao thức TCP hoặc handler C.
