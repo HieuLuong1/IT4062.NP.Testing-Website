@@ -4,6 +4,7 @@
 #include "server.h"
 #include "exam_room.h"
 #include "logger.h"
+#include "exam_stats.h"
 #include <limits.h>
 
 static int splitFields(char *str, char delim, char *fields[], int maxFields){
@@ -27,14 +28,6 @@ void protocolDispatch(ClientSession *client, const char *line, char *resp, size_
     resp[0] = '\0';
     if (resp_size > INT_MAX) return;
 
-    if (!strncmp(line, "LOGIN ", 6)) {
-        auth_handle_login(client, line + 6, resp, (int)resp_size);
-        return;
-    }
-    if (!strncmp(line, "REGISTER ", 9)) {
-        auth_handle_register(client, line + 9, resp, (int)resp_size);
-        return;
-    }
     // Làm việc trên xâu resBuf do xâu line là const char * không thể thay đổi trực tiếp 
     char resBuf[MAX_LINE_LEN] = {0};
     strncpy(resBuf, line, sizeof(resBuf) - 1); 
@@ -75,7 +68,7 @@ void protocolDispatch(ClientSession *client, const char *line, char *resp, size_
             return;
         }
         char params[MAX_LINE_LEN];
-        snprintf(params, sizeof(params), "%s %s", fields[1], fields[2]);
+        snprintf(params, sizeof(params), "%s|%s", fields[1], fields[2]);
         auth_handle_login(client, params, resp, (int)resp_size);
         return; 
     }
@@ -96,6 +89,11 @@ void protocolDispatch(ClientSession *client, const char *line, char *resp, size_
     if(strcmp(cmd, "LOGOUT") == 0){
         auth_handle_logout(client, resp, (int)resp_size);
         return; 
+    }
+    //LIST_RESULT_ROOMS
+    if(strcmp(cmd, "LIST_RESULT_ROOMS") == 0){
+        handleListRooms(db_get_connection(), client->user_id, client->role, resp, resp_size);
+        return;
     }
     snprintf(resp, resp_size, "ERR|UNKNOWN_COMMAND"); /* Không để client chờ đến timeout. */
 }

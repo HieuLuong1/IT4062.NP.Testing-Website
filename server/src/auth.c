@@ -101,7 +101,7 @@ void auth_handle_register(ClientSession *client, const char *params, char *resp,
     char *email = p;
     char *space1 = strchr(p, ' ');
     if (!space1) {
-        snprintf(resp, resp_cap, "ERR|BAD_FORMAT|Cu phap: REGISTER <email> <pwd_hash> <fullname> <role>\n");
+        snprintf(resp, resp_cap, "ERR|BAD_FORMAT|Cu phap: REGISTER|<email>|<pwd_hash>|<fullname>|<role>\n");
         return;
     }
     *space1 = '\0';
@@ -193,8 +193,8 @@ void auth_handle_login(ClientSession *client, const char *params, char *resp, in
     char email[64] = {0};
     char pwd_hash[65] = {0};
 
-    if (sscanf(params, "%63s %64s", email, pwd_hash) != 2) {
-        snprintf(resp, resp_cap, "ERR|BAD_FORMAT|Cu phap: LOGIN <email> <pwd_hash>\n");
+    if (sscanf(params, "%63[^|]|%64s", email, pwd_hash) != 2) {
+        snprintf(resp, resp_cap, "ERR|BAD_FORMAT|Cu phap: LOGIN|<email>|<pwd_hash>\n");
         return;
     }
 
@@ -348,24 +348,24 @@ void auth_handle_admin_action(ClientSession *client, const char *cmd, const char
     if (strcmp(cmd, "ADMIN_APPROVE") == 0) {
         db_user_update_status(target_id, "approved");
         printf("[Admin Action] Duyệt tài khoản ID=%d (%s)\n", target_id, target_user.username);
-        snprintf(resp, resp_cap, "OK|USER_APPROVED|%d|Da phe duyet tai khoan thanh cong\n", target_id);
+        snprintf(resp, resp_cap, "OK|USER_APPROVED|%d|Da phe duyet tai khoan thanh cong", target_id);
     } else if (strcmp(cmd, "ADMIN_REJECT") == 0) {
         db_user_update_status(target_id, "rejected");
         client_disconnect_by_user_id(target_id, "Tai khoan da bi Admin tu choi");
         printf("[Admin Action] Từ chối tài khoản ID=%d (%s)\n", target_id, target_user.username);
-        snprintf(resp, resp_cap, "OK|USER_REJECTED|%d|Da tu choi tai khoan\n", target_id);
+        snprintf(resp, resp_cap, "OK|USER_REJECTED|%d|Da tu choi tai khoan", target_id);
     } else if (strcmp(cmd, "ADMIN_LOCK") == 0) {
         db_user_update_status(target_id, "blocked");
         /* Cưỡng chế đăng xuất nếu tài khoản bị khóa đang online */
         client_disconnect_by_user_id(target_id, "Tai khoan cua ban da bi Admin khoa");
         printf("[Admin Action] Khóa tài khoản ID=%d (%s)\n", target_id, target_user.username);
-        snprintf(resp, resp_cap, "OK|USER_LOCKED|%d|Da khoa tai khoan nguoi dung\n", target_id);
+        snprintf(resp, resp_cap, "OK|USER_LOCKED|%d|Da khoa tai khoan nguoi dung", target_id);
     } else if (strcmp(cmd, "ADMIN_UNLOCK") == 0) {
         db_user_update_status(target_id, "approved");
         printf("[Admin Action] Mở khóa tài khoản ID=%d (%s)\n", target_id, target_user.username);
-        snprintf(resp, resp_cap, "OK|USER_UNLOCKED|%d|Da mo khoa tai khoan thanh cong\n", target_id);
+        snprintf(resp, resp_cap, "OK|USER_UNLOCKED|%d|Da mo khoa tai khoan thanh cong", target_id);
     } else {
-        snprintf(resp, resp_cap, "ERR|UNKNOWN_COMMAND|Lenh admin khong xac dinh\n");
+        snprintf(resp, resp_cap, "ERR|UNKNOWN_COMMAND|Lenh admin khong xac dinh");
     }
 }
 

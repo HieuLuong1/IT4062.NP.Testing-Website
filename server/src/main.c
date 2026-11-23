@@ -19,6 +19,7 @@
 
 static ClientSession g_clients[MAX_CLIENTS]; 
 static time_t g_last_active[MAX_CLIENTS]; // Mảng lưu mốc thời gian cuối cùng của người dùng 
+static struct pollfd g_pfds[MAX_CLIENTS + 1];
 
 static int setNonBlocking(int fd){
     // Đọc toàn bộ cờ hiện tại trong hệ thống
@@ -28,17 +29,40 @@ static int setNonBlocking(int fd){
 }
 
 // pfds: Mảng theo dõi sự kiện của poll 
-static void closeClientSlot(struct pollfd *pfds, int slotIdx, const char *reason){
-    int fd = pfds[slotIdx + 1].fd; 
+static void closeClientSlot(struct pollfd *g_pfds, int slotIdx, const char *reason){
+    int fd = g_pfds[slotIdx + 1].fd; 
     if(fd >= 0){
         printf("DISCONNECT fd = %d reason = %s", slotIdx, reason); 
         close(fd);
-        pfds[slotIdx + 1].fd = -1;
-        pfds[slotIdx + 1].revents = 0; 
+        g_pfds[slotIdx + 1].fd = -1;
+        g_pfds[slotIdx + 1].revents = 0; 
     }
-    loggerWrite(LOG_INFO, "NET", fd, -1, "CLIENT_DISCONNECT", "OK", "DISCONNECT fd = %d reason = %s", slotIdx, reason);
+    int uid = g_clients[slotIdx].is_authenticated ? g_clients[slotIdx].user_id : -1;
+    loggerWrite(LOG_INFO, "NET", fd, uid, "CLIENT_DISCONNECT", "OK", "DISCONNECT fd = %d reason = %s", slotIdx, reason);
     sessionReset(&g_clients[slotIdx]); // Xóa trạng thái đăng nhập, set fd = -1 đối với client ở vị trí đó 
     g_last_active[slotIdx] = 0; 
+}
+
+ClientSession* client_find_by_user_id(int user_id){
+    if(user_id <= 0) return NULL;
+    for(int i = 0; i < MAX_CLIENTS; i++){
+        if(g_clients[i].fd >= 0 && g_clients[i].is_authenticated && g_clients[i].user_id == user_id){
+            return &g_clients[i];
+        }
+    }
+    return NULL;
+}
+
+void client_disconnect_by_user_id(int user_id, const char* reason){
+    if(user_id <= 0) return;
+    for(int i = 0; i < MAX_CLIENTS; i++){
+        if(g_clients[i].fd >= 0 && g_clients[i].is_authenticated && g_clients[i].user_id == user_id){
+            char msg[256] = {0};
+            snprintf(msg, sizeof(msg), "ERR|KICKED|%s", reason ? reason : "DISCONNECTED BY ADMIN");
+            sendLine(g_clients[i].fd, msg);
+            closeClientSlot(g_pfds, i, "Kicked by admin");
+        }
+    }
 }
 
 int main(int argc, char *argv[]){
@@ -88,25 +112,25 @@ int main(int argc, char *argv[]){
     printf("Server is running on port %d\n", port);
     loggerWrite(LOG_INFO, "SYS", listener_fd, -1, "SERVER_START", "OK", "Server is running on port %d", port);
     // Cơ chế poll 
-    struct pollfd pfds[MAX_CLIENTS + 1]; 
-    pfds[0].fd = listener_fd; 
-    pfds[0].events = POLLIN; // Quan tâm sự kiện có kết nối tới 
+    //struct pollfd pfds[MAX_CLIENTS + 1]; 
+    g_pfds[0].fd = listener_fd; 
+    g_pfds[0].events = POLLIN; // Quan tâm sự kiện có kết nối tới 
     for(int i = 1; i <= MAX_CLIENTS; i++){
-        pfds[i].fd = -1;
-        pfds[i].events = POLLIN;  
+        g_pfds[i].fd = -1;
+        g_pfds[i].events = POLLIN;  
     } 
     while(1){
         // ready để lưu số lượng socket đang có sự kiện xảy ra
         // Tự động sau 5000ms sẽ tự động gọi server dậy 
-        int ready = poll(pfds, MAX_CLIENTS + 1, 5000); 
+        int ready = poll(g_pfds, MAX_CLIENTS + 1, 5000); 
         if(ready < 0){
             if(errno == EINTR) continue; 
             perror("poll");
-            loggerWrite(LOG_ERROR, "SYS", listener_fd, -1, "SERVER_POLL", "FAIL", NULL);
+            loggerWrite(LOG_ERROR, "SYS", listener_fd, -1, "SERVER_POLL", "FAIL", strerror(errno));
             break;
         }
         time_t now = time(NULL);
-        if(ready > 0 && (pfds[0].revents & POLLIN)){
+        if(ready > 0 && (g_pfds[0].revents & POLLIN)){
             while(1){
                 struct sockaddr_in cli_addr; 
                 socklen_t cli_len = sizeof(cli_addr); 
@@ -114,7 +138,7 @@ int main(int argc, char *argv[]){
                 if(new_fd < 0){
                     if(errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) break; 
                     perror("accept");
-                    loggerWrite(LOG_ERROR, "SYS", listener_fd, -1, "SERVER_ACCEPT", "FAIL", NULL); 
+                    loggerWrite(LOG_ERROR, "SYS", listener_fd, -1, "SERVER_ACCEPT", "FAIL", strerror(errno)); 
                     break; 
                 } 
                 if(setNonBlocking(new_fd) < 0){
@@ -127,11 +151,11 @@ int main(int argc, char *argv[]){
                         sessionReset(&g_clients[i]);
                         g_clients[i].fd = new_fd;
                         g_last_active[i] = now; 
-                        pfds[i + 1].fd = new_fd; 
-                        pfds[i + 1].events = POLLIN; 
+                        g_pfds[i + 1].fd = new_fd; 
+                        g_pfds[i + 1].events = POLLIN; 
                         added = 1; 
                         printf("CONNECTED %s:%d (fd=%d) to slot %d\n", inet_ntoa(cli_addr.sin_addr), ntohs(cli_addr.sin_port), new_fd, i);
-                        loggerWrite(LOG_INFO, "NET", new_fd, -1, "CLIENT_CONNECT", "OK", "CONNECTED %s:%d (fd=%d) to slot %d\n", inet_ntoa(cli_addr.sin_addr), ntohs(cli_addr.sin_port), new_fd, i);
+                        loggerWrite(LOG_INFO, "NET", new_fd, -1, "CLIENT_CONNECT", "OK", "CONNECTED %s:%d (fd=%d) to slot %d", inet_ntoa(cli_addr.sin_addr), ntohs(cli_addr.sin_port), new_fd, i);
                         break;
                     }
                 }
@@ -144,20 +168,20 @@ int main(int argc, char *argv[]){
             ready--;
         }
         for(int i = 0; i < MAX_CLIENTS && ready > 0; i++){
-            if(pfds[i + 1].fd < 0 || pfds[i + 1].revents == 0) continue; 
+            if(g_pfds[i + 1].fd < 0 || g_pfds[i + 1].revents == 0) continue; 
             ready--; // Ngoài pfds[0] mọi pfds chỉ quản lí 1 socket nên mỗi lần thực thi đều giảm ready đi 1 đơn vị 
-            if(pfds[i + 1].revents & (POLLIN | POLLHUP | POLLERR)){
+            if(g_pfds[i + 1].revents & (POLLIN | POLLHUP | POLLERR)){
                 int status = sessionHandleStream(&g_clients[i]);
                 if(status > 0) g_last_active[i] = now; 
-                else if(status == 0) closeClientSlot(pfds, i, "Client stop connecting"); 
-                else closeClientSlot(pfds, i, "Error from client"); 
+                else if(status == 0) closeClientSlot(g_pfds, i, "Client stop connecting"); 
+                else closeClientSlot(g_pfds, i, "Error from client"); 
             }
         }
         for(int i = 0; i < MAX_CLIENTS; i++){
             if(g_clients[i].fd >= 0 && g_clients[i].recv_len > 0){
                 if(now - g_last_active[i] > IDLE_LONGEST_TIMEOUT){
                     sendLine(g_clients[i].fd, "ERR|TIMEOUT"); 
-                    closeClientSlot(pfds, i, "Timeout incompleted packet");
+                    closeClientSlot(g_pfds, i, "Timeout incompleted packet");
                 }
             }
         }

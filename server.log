@@ -1,0 +1,47 @@
+[2026-11-23 00:18:31] [INFO] [req_id: SYS] [fd: 5] [uid: -1] [event: SERVER_START] Server is running on port 5500 [result: OK]
+[2026-11-23 00:18:44] [INFO] [req_id: NET] [fd: 6] [uid: -1] [event: CLIENT_CONNECT] CONNECTED 127.0.0.1:51316 (fd=6) to slot 0 [result: OK]
+[2026-11-23 00:19:22] [DEBUG] [req_id: REQ] [fd: 6] [uid: -1] [event: CMD_RECV] LOGIN|gv.nam@hust.edu.vn|ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94f [result: RECEIVED]
+[2026-11-23 00:19:22] [WARN] [req_id: NET] [fd: 6] [uid: -1] [event: RESP] ERR|WRONG_CREDENTIALS|Email hoac mat khau khong chinh xac
+ [result: FAIL]
+[2026-11-23 00:19:49] [DEBUG] [req_id: REQ] [fd: 6] [uid: -1] [event: CMD_RECV] LOGIN|gv.nam@hust.edu.vn|password123 [result: RECEIVED]
+[2026-11-23 00:19:49] [WARN] [req_id: NET] [fd: 6] [uid: -1] [event: RESP] ERR|WRONG_CREDENTIALS|Email hoac mat khau khong chinh xac
+ [result: FAIL]
+[2026-11-23 00:21:29] [DEBUG] [req_id: REQ] [fd: 6] [uid: -1] [event: CMD_RECV] printf "LOGIN|gv.nam@hust.edu.vn|password123\nLIST_RESULT_ROOMS\n" | nc 127.0.0.1 5500 [result: RECEIVED]
+[2026-11-23 00:21:29] [WARN] [req_id: NET] [fd: 6] [uid: -1] [event: RESP] ERR|UNAUTHORISED [result: FAIL]
+[2026-11-23 00:22:09] [INFO] [req_id: NET] [fd: 6] [uid: -1] [event: CLIENT_DISCONNECT] DISCONNECT fd = 0 reason = Client stop connecting [result: OK]
+[2026-11-23 00:22:18] [INFO] [req_id: NET] [fd: 6] [uid: -1] [event: CLIENT_CONNECT] CONNECTED 127.0.0.1:41656 (fd=6) to slot 0 [result: OK]
+[2026-11-23 00:22:18] [DEBUG] [req_id: REQ] [fd: 6] [uid: -1] [event: CMD_RECV] LOGIN|gv.nam@hust.edu.vn|password123 [result: RECEIVED]
+[2026-11-23 00:22:18] [WARN] [req_id: NET] [fd: 6] [uid: -1] [event: RESP] ERR|WRONG_CREDENTIALS|Email hoac mat khau khong chinh xac
+ [result: FAIL]
+[2026-11-23 00:22:18] [DEBUG] [req_id: REQ] [fd: 6] [uid: -1] [event: CMD_RECV] LIST_RESULT_ROOMS [result: RECEIVED]
+[2026-11-23 00:22:18] [WARN] [req_id: NET] [fd: 6] [uid: -1] [event: RESP] ERR|UNAUTHORISED [result: FAIL]
+[2026-11-23 00:22:50] [INFO] [req_id: NET] [fd: 6] [uid: -1] [event: CLIENT_DISCONNECT] DISCONNECT fd = 0 reason = Client stop connecting [result: OK]
+[2026-11-23 00:31:35] [INFO] [req_id: NET] [fd: 6] [uid: -1] [event: CLIENT_CONNECT] CONNECTED 127.0.0.1:57710 (fd=6) to slot 0 [result: OK]
+[2026-11-23 00:31:35] [DEBUG] [req_id: REQ] [fd: 6] [uid: -1] [event: CMD_RECV] LOGIN|gv.nam@hust.edu.vn|ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94f [result: RECEIVED]
+[2026-11-23 00:31:35] [WARN] [req_id: NET] [fd: 6] [uid: -1] [event: RESP] ERR|WRONG_CREDENTIALS|Email hoac mat khau khong chinh xac
+ [result: FAIL]
+[2026-11-23 00:31:35] [DEBUG] [req_id: REQ] [fd: 6] [uid: -1] [event: CMD_RECV] LIST_RESULT_ROOMS [result: RECEIVED]
+[2026-11-23 00:31:35] [WARN] [req_id: NET] [fd: 6] [uid: -1] [event: RESP] ERR|UNAUTHORISED [result: FAIL]
+[2026-11-23 00:32:49] [INFO] [req_id: NET] [fd: 6] [uid: -1] [event: CLIENT_DISCONNECT] DISCONNECT fd = 0 reason = Client stop connecting [result: OK]
+[2026-11-23 00:32:50] [INFO] [req_id: NET] [fd: 6] [uid: -1] [event: CLIENT_CONNECT] CONNECTED 127.0.0.1:34468 (fd=6) to slot 0 [result: OK]
+[2026-11-23 00:32:50] [DEBUG] [req_id: REQ] [fd: 6] [uid: -1] [event: CMD_RECV] LOGIN|gv.nam@hust.edu.vn|ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94f [result: RECEIVED]
+[2026-11-23 00:32:50] [WARN] [req_id: NET] [fd: 6] [uid: -1] [event: RESP] ERR|WRONG_CREDENTIALS|Email hoac mat khau khong chinh xac
+ [result: FAIL]
+[2026-11-23 00:32:50] [DEBUG] [req_id: REQ] [fd: 6] [uid: -1] [event: CMD_RECV] LIST_RESULT_ROOMS [result: RECEIVED]
+[2026-11-23 00:32:50] [WARN] [req_id: NET] [fd: 6] [uid: -1] [event: RESP] ERR|UNAUTHORISED [result: FAIL]
+[2026-11-23 00:33:01] [INFO] [req_id: NET] [fd: 6] [uid: -1] [event: CLIENT_DISCONNECT] DISCONNECT fd = 0 reason = Client stop connecting [result: OK]
+[2026-11-23 00:33:14] [INFO] [req_id: SYS] [fd: 5] [uid: -1] [event: SERVER_START] Server is running on port 5500 [result: OK]
+[2026-11-23 00:33:18] [INFO] [req_id: NET] [fd: 6] [uid: -1] [event: CLIENT_CONNECT] CONNECTED 127.0.0.1:35040 (fd=6) to slot 0 [result: OK]
+[2026-11-23 00:33:18] [DEBUG] [req_id: REQ] [fd: 6] [uid: -1] [event: CMD_RECV] LOGIN|gv.nam@hust.edu.vn|ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94f [result: RECEIVED]
+[2026-11-23 00:33:18] [WARN] [req_id: NET] [fd: 6] [uid: -1] [event: RESP] ERR|WRONG_CREDENTIALS|Email hoac mat khau khong chinh xac
+ [result: FAIL]
+[2026-11-23 00:33:18] [DEBUG] [req_id: REQ] [fd: 6] [uid: -1] [event: CMD_RECV] LIST_RESULT_ROOMS [result: RECEIVED]
+[2026-11-23 00:33:18] [WARN] [req_id: NET] [fd: 6] [uid: -1] [event: RESP] ERR|UNAUTHORISED [result: FAIL]
+[2026-11-23 00:34:20] [INFO] [req_id: NET] [fd: 6] [uid: -1] [event: CLIENT_DISCONNECT] DISCONNECT fd = 0 reason = Client stop connecting [result: OK]
+[2026-11-23 00:34:27] [INFO] [req_id: NET] [fd: 6] [uid: -1] [event: CLIENT_CONNECT] CONNECTED 127.0.0.1:54726 (fd=6) to slot 0 [result: OK]
+[2026-11-23 00:34:46] [DEBUG] [req_id: REQ] [fd: 6] [uid: -1] [event: CMD_RECV] LOGIN|gv.nam@hust.edu.vn|password123 [result: RECEIVED]
+[2026-11-23 00:34:46] [WARN] [req_id: NET] [fd: 6] [uid: -1] [event: RESP] ERR|WRONG_CREDENTIALS|Email hoac mat khau khong chinh xac
+ [result: FAIL]
+[2026-11-23 00:35:16] [DEBUG] [req_id: REQ] [fd: 6] [uid: -1] [event: CMD_RECV] LOGIN|gv.nam@hust.edu.vn|ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94f [result: RECEIVED]
+[2026-11-23 00:35:16] [WARN] [req_id: NET] [fd: 6] [uid: -1] [event: RESP] ERR|WRONG_CREDENTIALS|Email hoac mat khau khong chinh xac
+ [result: FAIL]

@@ -1,0 +1,28 @@
+[2026-11-23 00:36:14] [INFO] [req_id: SYS] [fd: 5] [uid: -1] [event: SERVER_START] Server is running on port 5500 [result: OK]
+[2026-11-23 00:36:32] [INFO] [req_id: NET] [fd: 6] [uid: -1] [event: CLIENT_CONNECT] CONNECTED 127.0.0.1:36508 (fd=6) to slot 0 [result: OK]
+[2026-11-23 00:36:38] [INFO] [req_id: NET] [fd: 6] [uid: -1] [event: CLIENT_DISCONNECT] DISCONNECT fd = 0 reason = Client stop connecting [result: OK]
+[2026-11-23 00:36:41] [INFO] [req_id: NET] [fd: 6] [uid: -1] [event: CLIENT_CONNECT] CONNECTED 127.0.0.1:48452 (fd=6) to slot 0 [result: OK]
+[2026-11-23 00:36:42] [DEBUG] [req_id: REQ] [fd: 6] [uid: -1] [event: CMD_RECV] LOGIN|gv.nam@hust.edu.vn|password123 [result: RECEIVED]
+[2026-11-23 00:36:42] [WARN] [req_id: NET] [fd: 6] [uid: -1] [event: RESP] ERR|WRONG_CREDENTIALS|Email hoac mat khau khong chinh xac
+ [result: FAIL]
+[2026-11-23 00:36:47] [DEBUG] [req_id: REQ] [fd: 6] [uid: -1] [event: CMD_RECV] LOGIN|gv.nam@hust.edu.vn|ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94f [result: RECEIVED]
+[2026-11-23 00:36:47] [INFO] [req_id: NET] [fd: 6] [uid: 2] [event: RESP] OK|teacher|ThS. Nguyễn Văn Nam|2
+ [result: OK]
+[2026-11-23 00:37:22] [DEBUG] [req_id: REQ] [fd: 6] [uid: 2] [event: CMD_RECV] LIST_RESULT_ROOMS [result: RECEIVED]
+[2026-11-23 00:37:22] [INFO] [req_id: STATS] [fd: -1] [uid: 2] [event: LIST_RESULT_ROOMS] Returned 1 rows [result: OK]
+[2026-11-23 00:37:22] [WARN] [req_id: NET] [fd: 6] [uid: 2] [event: RESP] ERR|UNKNOWN_COMMAND [result: FAIL]
+[2026-11-23 00:37:51] [DEBUG] [req_id: REQ] [fd: 6] [uid: 2] [event: CMD_RECV] LIST_RESULT_ROOMS [result: RECEIVED]
+[2026-11-23 00:37:51] [INFO] [req_id: STATS] [fd: -1] [uid: 2] [event: LIST_RESULT_ROOMS] Returned 1 rows [result: OK]
+[2026-11-23 00:37:51] [WARN] [req_id: NET] [fd: 6] [uid: 2] [event: RESP] ERR|UNKNOWN_COMMAND [result: FAIL]
+[2026-11-23 00:38:41] [INFO] [req_id: NET] [fd: 6] [uid: 2] [event: CLIENT_DISCONNECT] DISCONNECT fd = 0 reason = Client stop connecting [result: OK]
+[2026-11-23 00:39:01] [INFO] [req_id: SYS] [fd: 5] [uid: -1] [event: SERVER_START] Server is running on port 5500 [result: OK]
+[2026-11-23 00:39:08] [INFO] [req_id: NET] [fd: 6] [uid: -1] [event: CLIENT_CONNECT] CONNECTED 127.0.0.1:42934 (fd=6) to slot 0 [result: OK]
+[2026-11-23 00:39:30] [DEBUG] [req_id: REQ] [fd: 6] [uid: -1] [event: CMD_RECV] LOGIN|gv.huong@hust.edu.vn|ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94f [result: RECEIVED]
+[2026-11-23 00:39:30] [INFO] [req_id: NET] [fd: 6] [uid: 3] [event: RESP] OK|teacher|TS. Lê Thị Hương|3
+ [result: OK]
+[2026-11-23 00:39:36] [DEBUG] [req_id: REQ] [fd: 6] [uid: 3] [event: CMD_RECV] LIST_RESULT_ROOMS [result: RECEIVED]
+[2026-11-23 00:39:36] [INFO] [req_id: STATS] [fd: -1] [uid: 3] [event: LIST_RESULT_ROOMS] Returned 0 rows [result: OK]
+[2026-11-23 00:39:36] [INFO] [req_id: NET] [fd: 6] [uid: 3] [event: RESP] OK|RESULT_ROOMS| [result: OK]
+[2026-11-23 00:39:42] [DEBUG] [req_id: REQ] [fd: 6] [uid: 3] [event: CMD_RECV] LOGOUT [result: RECEIVED]
+[2026-11-23 00:39:42] [INFO] [req_id: NET] [fd: 6] [uid: -1] [event: RESP] OK|LOGGED_OUT|Dang xuat thanh cong
+ [result: OK]

@@ -99,3 +99,33 @@ INSERT INTO answers (answer_id, attempt_question_id, selected_option_id, answer_
 -- 9. SỰ KIỆN ĐẶC BIỆT / GIAN LẬN (SPECIAL EVENTS)
 INSERT INTO special_events (event_id, session_id, attempt_id, title, details, time) VALUES
 (1, 1, 1, 'FOCUS_LOST', 'Cảnh báo lần 1: Ứng dụng client mất tiêu điểm (Alt+Tab)', '2026-11-09 08:05:22');
+
+-- Bổ sung lượt thi ĐÃ NỘP (submitted) cho Sinh viên 5 (Lê Thị Bình) kèm chi tiết từng câu
+INSERT INTO attempts (attempt_id, session_id, student_id, start_at, submit_at, score, violation_count, status) VALUES
+(2, 1, 5, '2026-11-09 08:01:00', '2026-11-09 08:14:30', 6.67, 0, 'submitted');
+
+INSERT INTO attempt_questions (attempt_question_id, attempt_id, question_id) VALUES
+(4, 2, 1),
+(5, 2, 2),
+(6, 2, 3);
+
+INSERT INTO answers (answer_id, attempt_question_id, selected_option_id, answer_text, is_correct, score) VALUES
+(3, 4, 2, NULL, 1, 3.33),                  -- Câu 1: Đúng
+(4, 5, 6, NULL, 0, 0.0),                   -- Câu 2: Sai (chọn fork)
+(5, 6, NULL, 'SO_REUSEADDR', 1, 3.34);     -- Câu 3: Đúng
+
+-- Thêm một vài sinh viên & bài nộp mẫu nữa để đồ thị phổ điểm lên cột đẹp
+INSERT INTO users (user_id, username, password_hash, fullname, role, status) VALUES
+(7, 'sv.dung20230004@sis.hust.edu.vn', 'ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94f', 'Phạm Minh Dũng', 'student', 'approved'),
+(8, 'sv.em20230005@sis.hust.edu.vn', 'ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94f', 'Đỗ Thu Hà', 'student', 'approved'),
+(9, 'sv.giang20230006@sis.hust.edu.vn', 'ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94f', 'Vũ Hoàng Giang', 'student', 'approved');
+
+INSERT INTO students (student_id, school, major) VALUES
+(7, 'SOICT', 'Công nghệ Thông tin'),
+(8, 'SOICT', 'An toàn Thông tin'),
+(9, 'SOICT', 'Khoa học Máy tính');
+
+INSERT INTO attempts (attempt_id, session_id, student_id, start_at, submit_at, score, violation_count, status) VALUES
+(3, 1, 7, '2026-11-09 08:00:30', '2026-11-09 08:12:10', 10.0, 0, 'submitted'),
+(4, 1, 8, '2026-11-09 08:01:15', '2026-11-09 08:14:55', 3.33, 0, 'submitted'),
+(5, 1, 9, '2026-11-09 08:02:00', '2026-11-09 08:13:40', 8.5, 0, 'submitted');
