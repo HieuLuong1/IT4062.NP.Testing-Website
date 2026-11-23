@@ -129,3 +129,8 @@ INSERT INTO attempts (attempt_id, session_id, student_id, start_at, submit_at, s
 (3, 1, 7, '2026-11-09 08:00:30', '2026-11-09 08:12:10', 10.0, 0, 'submitted'),
 (4, 1, 8, '2026-11-09 08:01:15', '2026-11-09 08:14:55', 3.33, 0, 'submitted'),
 (5, 1, 9, '2026-11-09 08:02:00', '2026-11-09 08:13:40', 8.5, 0, 'submitted');
+
+INSERT INTO room_students (room_id, student_id, status) VALUES
+(1, 7, 'active'),
+(1, 8, 'active'),
+(1, 9, 'active');
