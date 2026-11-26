@@ -151,7 +151,7 @@ void auth_handle_register(ClientSession *client, const char *params, char *resp,
         return;
     }
 
-    if (strlen(fullname) < 2) {
+    if (strlen(fullname) < 2 || strchr(fullname, '|') != NULL || strchr(fullname, ';') != NULL) {
         snprintf(resp, resp_cap, "ERR|INVALID_NAME|Ho va ten khong hop le\n");
         return;
     }
@@ -281,6 +281,12 @@ void auth_handle_admin_list(ClientSession *client, const char *params, char *res
     char filter[32] = "all";
     if (params && strlen(params) > 0) {
         sscanf(params, "%31s", filter);
+    }
+    if (strcmp(filter, "all") != 0 && strcmp(filter, "pending") != 0 &&
+        strcmp(filter, "approved") != 0 && strcmp(filter, "blocked") != 0 &&
+        strcmp(filter, "rejected") != 0) {
+        snprintf(resp, resp_cap, "ERR|INVALID_FILTER|Bo loc trang thai khong hop le\n");
+        return;
     }
 
     UserRecord users[128];

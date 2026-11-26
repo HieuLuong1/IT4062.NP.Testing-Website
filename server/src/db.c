@@ -83,8 +83,11 @@ int db_init(const char *db_path) {
         return -1;
     }
 
-    /* Bật ràng buộc khóa ngoại (Foreign Keys) */
+    /* Bật ràng buộc khóa ngoại (Foreign Keys) và tối ưu truy cập đồng thời */
     sqlite3_exec(g_db, "PRAGMA foreign_keys = ON;", NULL, NULL, NULL);
+    sqlite3_exec(g_db, "PRAGMA journal_mode = WAL;", NULL, NULL, NULL);
+    sqlite3_exec(g_db, "PRAGMA synchronous = NORMAL;", NULL, NULL, NULL);
+    sqlite3_busy_timeout(g_db, 5000);
 
     /* Nếu file CSDL mới tạo, tự động nạp cấu trúc bảng và dữ liệu mẫu */
     if (need_setup) {
@@ -355,9 +358,5 @@ int db_user_get_list(const char *status_filter, UserRecord *users, int max_users
 
     sqlite3_finalize(stmt);
     if (out_count) *out_count = count;
-    sqlite3_exec(g_db, "PRAGMA foreign_keys = ON;", NULL, NULL, NULL);
-    sqlite3_exec(g_db, "PRAGMA journal_mode = WAL;", NULL, NULL, NULL);
-    sqlite3_exec(g_db, "PRAGMA synchronous = NORMAL;", NULL, NULL, NULL);
-    sqlite3_busy_timeout(g_db, 5000);
     return 0;
 }
