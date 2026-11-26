@@ -50,7 +50,9 @@ void protocolDispatch(ClientSession *client, const char *line, char *resp, size_
     // REGISTER 
     if(strcmp(cmd, "REGISTER") == 0){
         // Cú pháp: REGISTER|username|password|full_name|role
-        if(nFields != 5){
+        if(nFields != 5 || strlen(fields[1]) == 0 || strlen(fields[2]) == 0 ||
+           strlen(fields[3]) == 0 || strlen(fields[4]) == 0 ||
+           strchr(fields[1], ' ') != NULL || strchr(fields[4], ' ') != NULL){
             snprintf(resp, resp_size, "ERR|INVALID_PARAMS"); 
             return;
         }
@@ -63,7 +65,7 @@ void protocolDispatch(ClientSession *client, const char *line, char *resp, size_
     // LOGIN 
     if(strcmp(cmd, "LOGIN") == 0){
         // Cú pháp: LOGIN|username|password 
-        if(nFields != 3){
+        if(nFields != 3 || strlen(fields[1]) == 0 || strlen(fields[2]) == 0){
             snprintf(resp, resp_size, "ERR|INVALID_PARAMS");
             return;
         }
@@ -89,6 +91,26 @@ void protocolDispatch(ClientSession *client, const char *line, char *resp, size_
     if(strcmp(cmd, "LOGOUT") == 0){
         auth_handle_logout(client, resp, (int)resp_size);
         return; 
+    }
+    // ADMIN_LIST_USERS / ADMIN_LIST (tùy chọn lọc: all | pending | approved | blocked | rejected)
+    if(strcmp(cmd, "ADMIN_LIST_USERS") == 0 || strcmp(cmd, "ADMIN_LIST") == 0){
+        if(nFields > 2 || (nFields == 2 && strlen(fields[1]) == 0)){
+            snprintf(resp, resp_size, "ERR|INVALID_PARAMS");
+            return;
+        }
+        const char *filter = (nFields == 2) ? fields[1] : "all";
+        auth_handle_admin_list(client, filter, resp, (int)resp_size);
+        return;
+    }
+    // ADMIN_APPROVE|<user_id>, ADMIN_REJECT|<user_id>, ADMIN_LOCK|<user_id>, ADMIN_UNLOCK|<user_id>
+    if(strcmp(cmd, "ADMIN_APPROVE") == 0 || strcmp(cmd, "ADMIN_REJECT") == 0 ||
+       strcmp(cmd, "ADMIN_LOCK") == 0 || strcmp(cmd, "ADMIN_UNLOCK") == 0){
+        if(nFields != 2 || strlen(fields[1]) == 0){
+            snprintf(resp, resp_size, "ERR|INVALID_PARAMS");
+            return;
+        }
+        auth_handle_admin_action(client, cmd, fields[1], resp, (int)resp_size);
+        return;
     }
     //LIST_RESULT_ROOMS
     if(strcmp(cmd, "LIST_RESULT_ROOMS") == 0){

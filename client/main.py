@@ -2,8 +2,8 @@ import os
 import sys
 
 # Ép dùng X11/XWayland trên WSLg để lệnh move(x, y) căn giữa hoạt động chuẩn
-if "WAYLAND_DISPLAY" in os.environ:
-    os.environ["QT_QPA_PLATFORM"] = "xcb"
+if "WAYLAND_DISPLAY" in os.environ and ("WSL_DISTRO_NAME" in os.environ or "WSL_INTEROP" in os.environ):
+    os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
 
 from PyQt6.QtWidgets import QApplication, QMessageBox
 from PyQt6.QtGui import QGuiApplication
@@ -61,6 +61,7 @@ class AppController:
         res = self.network.login(email, pwd)
         if res.get("success"):
             user_info = {
+                "user_id": res.get("user_id", 0),
                 "email": res.get("email"),
                 "name": res.get("name"),
                 "role": res.get("role")
@@ -73,13 +74,18 @@ class AppController:
             elif err == "TIMEOUT":
                 msg = "Máy chủ phản hồi quá lâu (Timeout)!"
             else:
-                msg = f"Đăng nhập thất bại: {err}"
+                msg = err
             QMessageBox.critical(self.auth_win, "Lỗi đăng nhập", msg)
 
     def _handle_register(self, email: str, pwd: str, name: str, role: str):
         res = self.network.register(email, pwd, name, role)
         if res.get("success"):
-            QMessageBox.information(self.auth_win, "Thành công", "Đăng ký tài khoản thành công! Bạn có thể đăng nhập ngay.")
+            QMessageBox.information(
+                self.auth_win,
+                "Đăng ký thành công",
+                res.get("message", "Đăng ký tài khoản thành công! Vui lòng chờ Admin phê duyệt.")
+            )
+            self.auth_win.register_form.clear_inputs()
             self.auth_win.stack.setCurrentIndex(0)
         else:
             QMessageBox.critical(self.auth_win, "Lỗi đăng ký", f"Không thể đăng ký: {res.get('message')}")
@@ -100,8 +106,9 @@ class AppController:
         if self.app_win:
             self.app_win.close()
             self.app_win = None
-        self.network.close()
+        self.network.logout()
         self.network.connect()
+        self.auth_win.login_form.txt_pwd.clear()
         self.auth_win.show()
         self._center_window(self.auth_win)
 
