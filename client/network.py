@@ -53,39 +53,159 @@ class NetworkClient:
             self.close()
             return f"ERR|{str(e)}"
 
+    @staticmethod
+    def _has_control_or_delim(text: str, disallow_semicolon: bool = False) -> bool:
+        if "|" in text or (disallow_semicolon and ";" in text):
+            return True
+        return any(ord(c) < 32 or ord(c) == 127 for c in text)
+
+    @staticmethod
+    def _map_error(parts: list[str], fallback: str) -> str:
+        code = parts[1] if len(parts) > 1 and parts[0] == "ERR" else ""
+        server_msg = parts[2].strip() if len(parts) > 2 else ""
+        messages = {
+            "DISCONNECTED": "Không thể kết nối tới server.",
+            "TIMEOUT": "Máy chủ phản hồi quá lâu (Timeout).",
+            "INVALID_PARAMS": "Dữ liệu gửi lên không đúng định dạng.",
+            "BAD_FORMAT": "Sai cú pháp bản tin yêu cầu.",
+            "WRONG_CREDENTIALS": "Email hoặc mật khẩu không chính xác.",
+            "ACCOUNT_PENDING": "Tài khoản đang chờ Admin phê duyệt.",
+            "ACCOUNT_BLOCKED": "Tài khoản đã bị khóa hoặc bị từ chối.",
+            "ALREADY_LOGGED_IN": "Tài khoản này đang đăng nhập ở thiết bị khác.",
+            "ALREADY_AUTHENTICATED": "Kết nối này đã đăng nhập rồi.",
+            "INVALID_ROLE": "Vai trò chỉ được là Sinh viên hoặc Giảng viên.",
+            "INVALID_EMAIL_DOMAIN": server_msg or "Email không thuộc tên miền ĐHBK Hà Nội.",
+            "INVALID_NAME": "Họ và tên không hợp lệ (tối thiểu 2 ký tự, không chứa | hoặc ;).",
+            "EMAIL_ALREADY_EXISTS": "Email này đã được đăng ký.",
+            "DATABASE_ERROR": "Lỗi cơ sở dữ liệu trên server.",
+            "DB_QUERY_FAILED": "Không thể truy vấn danh sách người dùng.",
+            "UNAUTHORISED": "Phiên đăng nhập không hợp lệ hoặc đã hết hạn.",
+            "PERMISSION_DENIED": "Chức năng này chỉ dành cho Quản trị viên (Admin).",
+            "CANNOT_LOCK_SELF": "Không thể tự khóa hoặc từ chối tài khoản của chính mình.",
+            "USER_NOT_FOUND": "Không tìm thấy người dùng.",
+            "INVALID_USER_ID": "Mã người dùng không hợp lệ.",
+            "INVALID_FILTER": "Bộ lọc trạng thái không hợp lệ.",
+        }
+        return messages.get(code, server_msg or code or fallback)
+
     def login(self, email: str, raw_pwd: str) -> dict:
-        """Băm mật khẩu SHA-256 và gửi lệnh LOGIN."""
+        """Băm mật khẩu SHA-256 và gửi lệnh LOGIN|<email>|<pwd_hash>."""
+        email = email.strip()
+        if not email or not raw_pwd or " " in email or self._has_control_or_delim(email):
+            return {"success": False, "message": "Email hoặc mật khẩu không hợp lệ."}
+
         pwd_hash = hashlib.sha256(raw_pwd.encode("utf-8")).hexdigest()
-        cmd = f"LOGIN {email} {pwd_hash}"
-        response = self.send_command(cmd)
+        response = self.send_command(f"LOGIN|{email}|{pwd_hash}")
 
         # Phản hồi chuẩn từ Server:
-        # Thành công: OK|<ROLE>|<FULLNAME>
-        # Thất bại:   ERR|<LÝ DO>
+        # Thành công: OK|<ROLE>|<FULLNAME>|<USER_ID>
+        # Thất bại:   ERR|<CODE>|<MESSAGE>
         parts = response.split("|")
         if parts[0] == "OK":
+            user_id = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else 0
             return {
                 "success": True,
-                "role": parts[1] if len(parts) > 1 else "STUDENT",
+                "role": parts[1] if len(parts) > 1 else "student",
                 "name": parts[2] if len(parts) > 2 else email,
-                "email": email
+                "email": email,
+                "user_id": user_id,
             }
-        else:
-            err_msg = parts[1] if len(parts) > 1 else response
-            return {"success": False, "message": err_msg}
+        return {"success": False, "message": self._map_error(parts, response)}
 
     def register(self, email: str, raw_pwd: str, fullname: str, role: str) -> dict:
-        """Băm mật khẩu SHA-256 và gửi lệnh REGISTER."""
+        """Băm mật khẩu SHA-256 và gửi lệnh REGISTER|<email>|<pwd_hash>|<fullname>|<role>."""
+        email = email.strip()
+        fullname = " ".join(fullname.split())
+        role = role.strip().lower()
+
+        if not email or not raw_pwd or not fullname:
+            return {"success": False, "message": "Vui lòng điền đầy đủ thông tin."}
+        if " " in email or self._has_control_or_delim(email, disallow_semicolon=True):
+            return {"success": False, "message": "Email không hợp lệ."}
+        if self._has_control_or_delim(fullname, disallow_semicolon=True) or len(fullname) < 2:
+            return {"success": False, "message": "Họ và tên phải có ít nhất 2 ký tự và không chứa ký tự đặc biệt | hoặc ;."}
+        if role not in ("student", "teacher"):
+            return {"success": False, "message": "Vai trò không hợp lệ."}
+
         pwd_hash = hashlib.sha256(raw_pwd.encode("utf-8")).hexdigest()
-        cmd = f"REGISTER {email} {pwd_hash} {fullname} {role}"
-        response = self.send_command(cmd)
+        response = self.send_command(f"REGISTER|{email}|{pwd_hash}|{fullname}|{role}")
 
         parts = response.split("|")
         if parts[0] == "OK":
-            return {"success": True, "message": "Đăng ký thành công!"}
-        else:
-            err_msg = parts[1] if len(parts) > 1 else response
-            return {"success": False, "message": err_msg}
+            return {"success": True, "message": "Đăng ký thành công! Vui lòng chờ Admin phê duyệt."}
+        return {"success": False, "message": self._map_error(parts, response)}
+
+    def logout(self) -> dict:
+        """Gửi lệnh LOGOUT nếu đang kết nối rồi đóng socket."""
+        if not self.sock:
+            return {"success": True, "message": "Đã ngắt kết nối."}
+        response = self.send_command("LOGOUT")
+        self.close()
+        parts = response.split("|")
+        if parts[0] == "OK":
+            return {"success": True, "message": "Đăng xuất thành công."}
+        return {"success": False, "message": self._map_error(parts, response)}
+
+    def admin_list_users(self, status_filter: str = "all") -> dict:
+        """Lấy danh sách tài khoản người dùng cho Admin."""
+        status_filter = (status_filter or "all").strip().lower()
+        if status_filter not in ("all", "pending", "approved", "blocked", "rejected"):
+            return {"success": False, "message": "Bộ lọc trạng thái không hợp lệ."}
+        if not self.sock:
+            return {"success": False, "message": "Kết nối đã đóng. Vui lòng đăng nhập lại."}
+
+        response = self.send_command(f"ADMIN_LIST_USERS|{status_filter}")
+        parts = response.split("|")
+        if len(parts) >= 3 and parts[0] == "OK" and parts[1] == "USER_LIST":
+            users = []
+            for item in parts[3:]:
+                if not item:
+                    continue
+                cols = item.split(";")
+                if len(cols) >= 5 and cols[0].isdigit():
+                    users.append({
+                        "user_id": int(cols[0]),
+                        "email": cols[1],
+                        "fullname": cols[2],
+                        "role": cols[3],
+                        "status": cols[4],
+                        "created_at": cols[5] if len(cols) > 5 else "",
+                    })
+            return {"success": True, "users": users}
+        return {"success": False, "message": self._map_error(parts, "Không thể tải danh sách người dùng.")}
+
+    def admin_user_action(self, action: str, user_id: int) -> dict:
+        """Thực hiện hành động Admin (ADMIN_APPROVE / REJECT / LOCK / UNLOCK)."""
+        action_map = {
+            "APPROVE": "ADMIN_APPROVE",
+            "REJECT": "ADMIN_REJECT",
+            "LOCK": "ADMIN_LOCK",
+            "UNLOCK": "ADMIN_UNLOCK",
+            "ADMIN_APPROVE": "ADMIN_APPROVE",
+            "ADMIN_REJECT": "ADMIN_REJECT",
+            "ADMIN_LOCK": "ADMIN_LOCK",
+            "ADMIN_UNLOCK": "ADMIN_UNLOCK",
+        }
+        cmd = action_map.get((action or "").strip().upper())
+        if not cmd:
+            return {"success": False, "message": "Thao tác quản trị không hợp lệ."}
+        if not isinstance(user_id, int) or user_id <= 0:
+            return {"success": False, "message": "Mã người dùng không hợp lệ."}
+        if not self.sock:
+            return {"success": False, "message": "Kết nối đã đóng. Vui lòng đăng nhập lại."}
+
+        response = self.send_command(f"{cmd}|{user_id}")
+        parts = response.split("|")
+        if parts[0] == "OK":
+            action_messages = {
+                "USER_APPROVED": "Đã phê duyệt tài khoản thành công.",
+                "USER_REJECTED": "Đã từ chối tài khoản.",
+                "USER_LOCKED": "Đã khóa tài khoản người dùng.",
+                "USER_UNLOCKED": "Đã mở khóa tài khoản thành công.",
+            }
+            code = parts[1] if len(parts) > 1 else ""
+            return {"success": True, "user_id": user_id, "message": action_messages.get(code, "Thao tác thành công.")}
+        return {"success": False, "message": self._map_error(parts, "Thao tác quản trị thất bại.")}
 
     def close(self):
         """Đóng socket khi thoát hoặc logout."""
