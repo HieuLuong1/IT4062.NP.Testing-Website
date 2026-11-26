@@ -2,6 +2,7 @@ from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QMainWindow, QWidget, QVBoxLayout, QStackedWidget, QLabel
 from ui.components.navigation_bar import NavigationBar
 from ui.teacher_view import TeacherView
+from ui.admin_view import AdminView
 
 
 class AppWindow(QMainWindow):
@@ -44,8 +45,7 @@ class AppWindow(QMainWindow):
         self.teacher_view = TeacherView(self.network)
 
         # Màn hình admin
-        self.admin_view = QLabel("Admin View: Quản trị tài khoản & Xem log hệ thống")
-        self.admin_view.setStyleSheet("font-size: 16px; background-color: #f7f9fa;")
+        self.admin_view = AdminView(self.network, self.user_info)
 
         self.content_stack.addWidget(self.student_view)
         self.content_stack.addWidget(self.teacher_view)
@@ -57,6 +57,7 @@ class AppWindow(QMainWindow):
             self.content_stack.setCurrentWidget(self.teacher_view)
         elif "ADMIN" in role:
             self.content_stack.setCurrentWidget(self.admin_view)
+            self.admin_view.load_users()
         else:
             self.content_stack.setCurrentWidget(self.student_view)
 
@@ -67,6 +68,7 @@ class AppWindow(QMainWindow):
             print("[Nav Event] Người dùng chọn: Phòng luyện tập chung")
 
     def closeEvent(self, event):
-        """Kết thúc yêu cầu tạo phòng trước khi giải phóng cửa sổ."""
+        """Kết thúc các worker nền trước khi giải phóng cửa sổ."""
         self.teacher_view.wait_for_request()
+        self.admin_view.wait_for_request()
         super().closeEvent(event)
