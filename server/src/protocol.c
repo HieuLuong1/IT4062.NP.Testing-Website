@@ -5,6 +5,7 @@
 #include "exam_room.h"
 #include "logger.h"
 #include "exam_stats.h"
+#include "exam_submit.h"
 #include <limits.h>
 
 static int splitFields(char *str, char delim, char *fields[], int maxFields){
@@ -117,13 +118,22 @@ void protocolDispatch(ClientSession *client, const char *line, char *resp, size_
         handleListRooms(db_get_connection(), client->user_id, client->role, resp, resp_size);
         return;
     }
-    //LIST_RESULT_ROOMS|<roomCode> 
+    //LIST_RESULT_ROOM|<roomCode> 
     if(strcmp(cmd, "LIST_RESULT_ROOM") == 0){
         if(nFields != 2 || strlen(fields[1]) == 0){
             snprintf(resp, resp_size, "ERR|INVALID_PARAMS");
             return;
         }
         handleListRoom(db_get_connection(), client->user_id, client->role, fields[1], resp, resp_size);
+        return;
+    }
+    //SUBMIT_EXAM|<attempt_id>
+    if(strcmp(cmd, "SUBMIT_EXAM") == 0){
+        if(nFields != 2 || strlen(fields[1]) == 0){
+            snprintf(resp, resp_size, "ERR|INVALID_PARAMS");
+            return;
+        }
+        handleSubmitExam(db_get_connection(), client->user_id, client->role, atoi(fields[1]), resp, resp_size);
         return;
     }
     snprintf(resp, resp_size, "ERR|UNKNOWN_COMMAND"); /* Không để client chờ đến timeout. */
