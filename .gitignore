@@ -26,3 +26,7 @@ env/
 
 # Hạ tầng TCP/dispatcher/DB chỉ dùng test cá nhân, không đưa lên Git
 /.local/
+
+.venv_wsl/
+*.csv
+*.png
