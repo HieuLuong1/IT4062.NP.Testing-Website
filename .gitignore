@@ -28,5 +28,6 @@ env/
 /.local/
 
 .venv_wsl/
+/.venv_wsl
 *.csv
 *.png
