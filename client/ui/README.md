@@ -40,3 +40,14 @@ chuyển về danh mục MY, PRACTICE chuyển về PUBLIC_PRACTICE.
 MY chỉ hiển thị thành viên active. Danh sách chung chỉ luyện tập công khai và
 không có phòng bị banned. Không trả mã phòng từ API danh sách. Sau tham gia chỉ
 hiển thị danh sách đã cập nhật; phần ca thi/làm bài thuộc chức năng tiếp theo.
+
+## Danh sách phòng teacher và phòng chờ chỉ đọc
+
+- TeacherView gồm Phòng của tôi và Tạo phòng.
+- components/teacher_rooms.py: danh sách phòng của teacher, mã chia sẻ, phân trang, xem phòng.
+- components/room_lobby.py: xem thông tin phòng, lịch kíp và trạng thái có sẵn.
+- workers/room_lobby_worker.py: chỉ gửi yêu cầu danh sách/chi tiết phòng.
+- StudentView mở phòng chờ từ phòng đã tham gia; quay lại không xóa membership.
+- Polling mỗi 3 giây khi hiển thị, dừng khi rời trang/đóng cửa sổ/mất quyền hoặc lỗi mạng.
+- Không có form tạo đề, ngân hàng câu hỏi, tạo lịch hay nút bắt đầu kíp.
+- Lịch/trạng thái kíp được đọc từ DB do module phụ trách kíp thi cập nhật.

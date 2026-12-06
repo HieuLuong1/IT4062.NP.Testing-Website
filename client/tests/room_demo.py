@@ -80,7 +80,8 @@ class RoomDemoWindow(TeacherView):
 
         Args: network là đối tượng giao tiếp, database là file DB demo,
         connection_label mô tả transport. Bảng chỉ đọc, không sửa dữ liệu. Returns: None."""
-        super().__init__(network)  # Tái sử dụng form thật; chỉ thêm phần quan sát DB cho test.
+        super().__init__(network, auto_load=False)  # Tái sử dụng form thật; chỉ thêm phần quan sát DB cho test.
+        self.tabs.setCurrentIndex(1)
         self.database = database
         self.setWindowTitle("TEST TẠO PHÒNG — C + SQLite tạm")
         self.resize(900, 900)

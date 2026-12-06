@@ -1,0 +1,24 @@
+"""Thực hiện một yêu cầu quản lý phòng/kíp ở luồng phụ, không đọc/sửa widget."""
+from PyQt6.QtCore import QThread, pyqtSignal
+
+
+class RoomLobbyWorker(QThread):
+    completed = pyqtSignal(dict)
+
+    def __init__(self, network, action, arguments, parent=None):
+        """Giữ các giá trị đã được UI chụp; start() mới chạy yêu cầu."""
+        super().__init__(parent)
+        self.network, self.action, self.arguments = network, action, arguments
+
+    def run(self):
+        """Gọi đúng API; đưa lỗi về UI bằng dictionary giống các worker hiện có."""
+        try:
+            if self.action == "teacher_rooms":
+                result = self.network.list_teacher_rooms(*self.arguments)
+            elif self.action == "details":
+                result = self.network.get_room_details(*self.arguments)
+            else:
+                result = {"success": False, "message": "Thao tác phòng/kíp không hợp lệ."}
+        except Exception:
+            result = {"success": False, "message": "Không thể nhận kết quả từ server."}
+        self.completed.emit(result)

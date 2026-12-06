@@ -4,6 +4,7 @@
 #include "server.h"
 #include "exam_room.h"
 #include "student_rooms.h"
+#include "room_lobby.h"
 #include "logger.h"
 #include "exam_stats.h"
 #include "exam_submit.h"
@@ -94,6 +95,11 @@ void protocolDispatch(ClientSession *client, const char *line, char *resp, size_
     if (!strcmp(cmd, "JOIN_ROOM_BY_CODE") || !strcmp(cmd, "JOIN_ROOM")) {
         student_rooms_join(db_get_connection(), client->is_authenticated ? client->user_id : 0,
                            line, resp, resp_size);
+        return;
+    }
+    if (!strcmp(cmd, "LIST_TEACHER_ROOMS") || !strcmp(cmd, "GET_ROOM_DETAILS")) {
+        room_lobby_handle(db_get_connection(), client->is_authenticated ? client->user_id : 0,
+                          line, resp, resp_size);
         return;
     }
     // Xử lí đối với các lệnh đã đăng nhập thành công 

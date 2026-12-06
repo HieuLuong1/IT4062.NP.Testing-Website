@@ -161,3 +161,28 @@ PYTHONPATH=client .venv/bin/python -m unittest discover -s client/tests
 Chạy sử dụng: khởi động lại server bằng `make run-server`, sau đó mở
 `.venv/bin/python client/main.py`. DB mới nạp seed có sinh viên
 `sv.an20230001@sis.hust.edu.vn`, mật khẩu mẫu `password123`.
+
+## 5. Danh sách phòng giảng viên và phòng chờ chỉ đọc
+
+```text
+LIST_TEACHER_ROOMS|cursor
+OK|LIST_TEACHER_ROOMS|next_cursor|[...]
+GET_ROOM_DETAILS|room_id
+OK|GET_ROOM_DETAILS|{...}
+```
+
+Danh sách chỉ trả phòng do giảng viên đăng nhập quản lý, gồm mã chia sẻ và số kíp;
+20 phòng/trang, cursor=0 để bắt đầu hoặc kết thúc phân trang.
+Chi tiết phòng chỉ dành cho chủ phòng hoặc sinh viên có membership active.
+Phản hồi gồm room_id, room_name, type, visibility, teacher_name, can_manage
+(cờ chủ phòng), member_count, server_time và sessions. Mỗi session chứa tên kíp,
+ID/tên đề, môn, thời lượng, số câu, giờ mở/đóng và trạng thái đã lưu trong DB.
+Không trả mã phòng qua chi tiết, ngân hàng đề, câu hỏi hay đáp án.
+
+Phòng chờ polling mỗi 3 giây khi hiển thị, dừng khi rời trang hoặc mất quyền/mạng.
+Timestamp theo giờ địa phương server, định dạng YYYY-MM-DD HH:MM:SS.
+API này chỉ đọc: không tạo lịch, mở kíp hoặc tự đổi kíp sang completed.
+Quản lý câu hỏi, ngân hàng đề và vòng đời kíp thuộc module của thành viên khác.
+Không tạo attempts hoặc nhận đề/làm bài trong luồng phòng chờ.
+
+Lỗi thêm: ROOM_NOT_JOINED; phản hồi lỗi dùng ERR|CODE và kết thúc LF.

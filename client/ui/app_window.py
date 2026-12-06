@@ -43,7 +43,7 @@ class AppWindow(QMainWindow):
         self.student_view = StudentView(self.network, auto_load=(role == "STUDENT"))
 
         # Màn hình giảng viên
-        self.teacher_view = TeacherView(self.network)
+        self.teacher_view = TeacherView(self.network, auto_load=(role == "TEACHER"))
 
         # Màn hình admin
         self.admin_view = AdminView(self.network, self.user_info)
@@ -65,6 +65,10 @@ class AppWindow(QMainWindow):
     def _on_navigation_change(self, target: str):
         if self.user_info.get("role", "STUDENT").upper() == "STUDENT":
             self.student_view.show_category(target)
+            return
+        if self.user_info.get("role", "").upper() == "TEACHER" and target == "MY_EXAMS":
+            self.teacher_view.tabs.setCurrentIndex(0)
+            self.teacher_view.browser.activate()
             return
         if target == "MY_EXAMS":
             print("[Nav Event] Người dùng chọn: Phòng thi của bạn")

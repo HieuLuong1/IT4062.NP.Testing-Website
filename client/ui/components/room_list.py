@@ -8,6 +8,7 @@ from ui.components.custom_inputs import PrimaryButton
 
 
 class RoomList(QWidget):
+    room_open_requested = pyqtSignal(object)  # Chỉ phòng đã tham gia mới mở được phòng chờ.
     scope_changed = pyqtSignal(str)
     refresh_requested = pyqtSignal()
     previous_requested = pyqtSignal()
@@ -45,7 +46,9 @@ class RoomList(QWidget):
         for column in range(5):
             mode = QHeaderView.ResizeMode.Stretch if column < 2 else QHeaderView.ResizeMode.ResizeToContents
             self.table.horizontalHeader().setSectionResizeMode(column, mode)
+        self.table.cellClicked.connect(lambda row, column: self._open_selected())
         self.table.itemSelectionChanged.connect(self._update_buttons)
+        self.table.verticalHeader().setDefaultSectionSize(42)
         self.table.setMinimumHeight(160)
         layout.addWidget(self.table, 1)
         self.empty_label = QLabel("Chưa tải danh sách phòng.")
@@ -64,15 +67,18 @@ class RoomList(QWidget):
         footer.addWidget(self.page_label)
         footer.addWidget(self.next_button)
         footer.addStretch()
+        self.open_button = QPushButton("Vào phòng")
+        self.open_button.clicked.connect(self._open_selected)
+        footer.addWidget(self.open_button)
         footer.addWidget(self.join_button)
         layout.addLayout(footer)
         self.setStyleSheet("""
-            QTableWidget { background: white; color: #334155; border: 1px solid #dcdcdc;
-                gridline-color: #e2e8f0; selection-background-color: #e8eef8;
-                selection-color: #1e3c72; font-size: 13px; }
+            QWidget { color: #334155; }
+            QPushButton { color: #1e3c72; background: white; border: 1px solid #dcdcdc; padding: 7px; border-radius: 6px; }
+            QPushButton:disabled { color: #64748b; background: #f1f5f9; }
+            QTableWidget { background: white; color: #334155; gridline-color: #e2e8f0;
+                selection-background-color: #e8eef8; selection-color: #1e3c72; }
             QHeaderView::section { background: #e8eef8; color: #1e3c72; padding: 8px; border: none; }
-            QTabBar::tab { padding: 10px 12px; color: #64748b; }
-            QTabBar::tab:selected { color: #1e3c72; background: white; }
         """)
         self._update_buttons()
 
@@ -123,6 +129,8 @@ class RoomList(QWidget):
         row = self.table.currentRow()
         can_join = (self.scope == "PUBLIC_PRACTICE" and 0 <= row < len(self.rooms)
                     and not self.rooms[row]["joined"])
+        can_open = 0 <= row < len(self.rooms) and bool(self.rooms[row]["joined"])
+        self.open_button.setEnabled(not self.busy and can_open)
         self.join_button.setVisible(self.scope == "PUBLIC_PRACTICE")
         self.join_button.setEnabled(not self.busy and can_join)
         self.previous_button.setEnabled(not self.busy and self.has_previous)
@@ -133,3 +141,10 @@ class RoomList(QWidget):
         row = self.table.currentRow()
         if self.join_button.isEnabled() and 0 <= row < len(self.rooms):
             self.join_requested.emit(self.rooms[row]["room_id"])
+
+
+    def _open_selected(self):
+        """Bấm dòng/phím vào phòng chỉ mở membership active, không tự tham gia phòng lạ."""
+        row = self.table.currentRow()
+        if not self.busy and 0 <= row < len(self.rooms) and self.rooms[row]["joined"]:
+            self.room_open_requested.emit(self.rooms[row]["room_id"])

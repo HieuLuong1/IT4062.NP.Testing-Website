@@ -7,6 +7,7 @@ from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QLabel, QStackedWidget
 from ui.components.join_room_form import JoinRoomForm
 from ui.components.room_list import RoomList
+from ui.components.room_lobby import RoomLobby
 from workers.student_room_worker import StudentRoomWorker
 
 
@@ -25,13 +26,21 @@ class StudentView(QWidget):
         self.closing = False
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setObjectName("studentView")
-        self.setStyleSheet("QWidget#studentView { background: #f7f9fa; }")
+        self.setStyleSheet("""
+            QWidget { color: #334155; }
+            QPushButton { color: #1e3c72; background: white; border: 1px solid #dcdcdc; padding: 7px; border-radius: 6px; }
+            QPushButton:disabled { color: #64748b; background: #f1f5f9; }
+            QTableWidget { background: white; color: #334155; gridline-color: #e2e8f0;
+                selection-background-color: #e8eef8; selection-color: #1e3c72; }
+            QHeaderView::section { background: #e8eef8; color: #1e3c72; padding: 8px; border: none; }
+        """)
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         self.stack = QStackedWidget()
         root.addWidget(self.stack)
         self.list_page = QWidget()
         self.stack.addWidget(self.list_page)
+        self.lobby = None
         layout = QVBoxLayout(self.list_page)
         layout.setContentsMargins(20, 16, 20, 16)
         layout.setSpacing(12)
@@ -47,6 +56,7 @@ class StudentView(QWidget):
         self.room_list.previous_requested.connect(self.previous_page)
         self.room_list.next_requested.connect(self.next_page)
         self.room_list.join_requested.connect(self.join_public_room)
+        self.room_list.room_open_requested.connect(self.open_room)
         layout.addWidget(self.room_list, 1)
         self.status_label = QLabel("Chọn danh mục hoặc nhập mã để tham gia phòng.")
         self.status_label.setWordWrap(True)
@@ -62,6 +72,8 @@ class StudentView(QWidget):
         if self.worker is not None:
             self.pending_scope = scope  # Menu chung vẫn có thể phát sự kiện khi worker đang chạy.
             return
+        if self.lobby is not None:
+            self.lobby.deactivate()
         self.stack.setCurrentWidget(self.list_page)
         self.scope = scope
         self.cursor_history = [0]
@@ -155,8 +167,30 @@ class StudentView(QWidget):
         self.status_label.setStyleSheet(f"color: {'#b91c1c' if error else '#1e3c72'}; font-size: 13px;")
         self.status_label.setText(text)
 
+    def open_room(self, room_id):
+        """Mở chi tiết phòng đã tham gia; server xác minh lại membership mỗi lần polling."""
+        if self.worker is not None or self.closing:
+            return
+        if self.lobby is not None:
+            self.lobby.deactivate()
+            self.stack.removeWidget(self.lobby)
+            self.lobby.deleteLater()
+        self.lobby = RoomLobby(self.network, room_id, can_manage=False)
+        self.lobby.back_requested.connect(self.back_to_rooms)
+        self.stack.addWidget(self.lobby)
+        self.stack.setCurrentWidget(self.lobby)
+        self.lobby.activate()
+
+    def back_to_rooms(self):
+        """Ngừng polling của phòng cũ và cập nhật danh sách khi quay lại."""
+        self.lobby.deactivate()
+        self.stack.setCurrentWidget(self.list_page)
+        self.reload_rooms()
+
     def wait_for_request(self):
         """Đóng trang an toàn: không hủy QThread hoặc gửi yêu cầu tiếp sau khi đóng."""
         self.closing = True
+        if self.lobby is not None:
+            self.lobby.deactivate()
         if self.worker is not None:
             self.worker.wait()

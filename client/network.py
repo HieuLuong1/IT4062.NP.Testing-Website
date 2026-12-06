@@ -297,6 +297,7 @@ class NetworkClient:
             "INVALID_REQUEST": "Yêu cầu phòng thi không hợp lệ.",
             "INVALID_ROOM_CODE": "Mã phòng phải gồm đúng 6 ký tự chữ và số.",
             "ROOM_NOT_FOUND": "Không tìm thấy phòng thi.",
+            "ROOM_NOT_JOINED": "Bạn cần tham gia phòng trước khi vào phòng chờ.",
             "ROOM_BANNED": "Bạn đã bị cấm tham gia phòng này.",
             "ROOM_PRIVATE": "Phòng luyện tập riêng tư cần được giáo viên thêm trước.",
             "ROOM_NOT_PUBLIC": "Chỉ được tham gia bằng nút bấm với phòng luyện tập công khai.",
@@ -481,3 +482,74 @@ class NetworkClient:
                     rec["status"],
                     rec["submit_at"],
                 ])
+
+    def _lobby_send(self, command):
+        """Gửi lệnh phòng/kíp trên phiên thật; không tự mở socket mới chưa login."""
+        if not self.sock:
+            return "ERR|UNAUTHENTICATED"
+        return self.send_command(command)
+
+    def list_teacher_rooms(self, cursor=0):
+        """Lấy một trang phòng do giảng viên quản lý, có mã để chia sẻ cho sinh viên."""
+        if type(cursor) is not int or not 0 <= cursor <= 2**63 - 1:
+            return self._student_room_error("ERR|INVALID_REQUEST")
+        response = self._lobby_send(f"LIST_TEACHER_ROOMS|{cursor}")
+        parts = response.split("|", 3)
+        try:
+            if len(parts) != 4 or parts[:2] != ["OK", "LIST_TEACHER_ROOMS"]:
+                return self._student_room_error(response)
+            if not parts[2].isascii() or not parts[2].isdigit():
+                raise ValueError("Cursor sai")
+            next_cursor = int(parts[2])
+            rooms = json.loads(parts[3])
+            if not isinstance(rooms, list) or len(rooms) > 20:
+                raise ValueError("Danh sách sai")
+            last_id = cursor
+            for room in rooms:
+                if (not isinstance(room, dict) or type(room.get("room_id")) is not int
+                        or not last_id < room["room_id"] <= 2**63 - 1
+                        or not isinstance(room.get("room_name"), str)
+                        or not isinstance(room.get("room_code"), str)
+                        or len(room["room_code"]) != 6 or not room["room_code"].isascii()
+                        or not room["room_code"].isalnum()
+                        or room.get("type") not in ("official", "practice")
+                        or room.get("visibility") not in ("public", "private")
+                        or type(room.get("session_count")) is not int or room["session_count"] < 0):
+                    raise ValueError("Thông tin phòng sai")
+                last_id = room["room_id"]
+            if next_cursor and (not rooms or next_cursor != last_id):
+                raise ValueError("Cursor sai")
+            return {"success": True, "rooms": rooms, "next_cursor": next_cursor}
+        except (ValueError, TypeError):
+            return self._student_room_error("ERR|INVALID_RESPONSE")
+
+    def get_room_details(self, room_id):
+        """Đọc thông tin phòng, các kíp và giờ server. Chỉ đọc lịch và trạng thái từ module phụ trách kíp thi."""
+        if type(room_id) is not int or not 0 < room_id <= 2**63 - 1:
+            return self._student_room_error("ERR|INVALID_REQUEST")
+        response = self._lobby_send(f"GET_ROOM_DETAILS|{room_id}")
+        parts = response.split("|", 2)
+        try:
+            if len(parts) != 3 or parts[:2] != ["OK", "GET_ROOM_DETAILS"]:
+                return self._student_room_error(response)
+            details = json.loads(parts[2])
+            if (not isinstance(details, dict) or details.get("room_id") != room_id
+                    or type(details.get("can_manage")) is not int or details["can_manage"] not in (0, 1)
+                    or type(details.get("member_count")) is not int or details["member_count"] < 0
+                    or details.get("type") not in ("official", "practice")
+                    or details.get("visibility") not in ("public", "private")
+                    or not all(isinstance(details.get(key), str) for key in ("room_name", "teacher_name", "server_time"))
+                    or not isinstance(details.get("sessions"), list)):
+                raise ValueError("Chi tiết phòng sai")
+            for session in details["sessions"]:
+                if (not isinstance(session, dict) or type(session.get("session_id")) is not int
+                        or session["session_id"] <= 0
+                        or not all(isinstance(session.get(key), str) for key in
+                                   ("session_name", "course_name", "exam_title", "start_time", "end_time"))
+                        or session.get("status") not in ("scheduled", "running", "completed", "cancelled")
+                        or type(session.get("duration_minute")) is not int or session["duration_minute"] <= 0
+                        or type(session.get("question_count")) is not int):
+                    raise ValueError("Kíp sai")
+            return {"success": True, "details": details}
+        except (ValueError, TypeError):
+            return self._student_room_error("ERR|INVALID_RESPONSE")
