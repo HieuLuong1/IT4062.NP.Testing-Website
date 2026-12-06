@@ -51,3 +51,13 @@ hiển thị danh sách đã cập nhật; phần ca thi/làm bài thuộc chứ
 - Polling mỗi 3 giây khi hiển thị, dừng khi rời trang/đóng cửa sổ/mất quyền hoặc lỗi mạng.
 - Không có form tạo đề, ngân hàng câu hỏi, tạo lịch hay nút bắt đầu kíp.
 - Lịch/trạng thái kíp được đọc từ DB do module phụ trách kíp thi cập nhật.
+
+## Giao diện dùng chung
+
+`ui/theme.py` là nguồn màu sắc, palette và stylesheet chung, lấy đăng nhập làm chuẩn:
+xanh #1e3c72, nền #f7f9fa, thẻ trắng bo góc 12px, ô nhập/nút bo góc 6px.
+AuthView, AppWindow và các trang/component dùng apply_theme để có cùng màu chữ,
+trạng thái disabled, bảng, tab, combobox và scrollbar trên cả light/dark mode.
+StyledLineEdit và PrimaryButton dùng các stylesheet chung từ theme.
+Khi thêm trang mới, gọi apply_theme cho trang; tránh tự sao chép stylesheet bảng/nút.
+Chỉ giữ style riêng cho trạng thái nghiệp vụ (thành công/cảnh báo/lỗi), tiêu đề và thanh thương hiệu.

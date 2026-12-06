@@ -21,19 +21,19 @@ class RoomForm(QFrame):
         # QSS giống CSS: selector #roomForm áp dụng cho khung mang objectName này.
         # QLabel là nhãn; QLineEdit là ô nhập. Các giá trị bên dưới chỉ đổi cách vẽ.
         self.setStyleSheet("""
-            QFrame#roomForm { background-color: #ffffff; border-radius: 12px; }
+            QFrame#roomForm { background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; }
             QFrame#roomForm QLabel { color: #334155; font-size: 13px; }
             QFrame#roomForm QLineEdit { color: #1f2937; }
         """)
         self.setObjectName("roomForm")  # Tên đối tượng để QSS chọn đúng khung.
-        self.setFixedWidth(460)  # Giữ chiều rộng form ổn định; trang ngoài lo cuộn khi thiếu chỗ.
+        self.setFixedWidth(440)  # Giữ chiều rộng form ổn định; trang ngoài lo cuộn khi thiếu chỗ.
         form = QVBoxLayout(self)  # Xếp widget từ trên xuống, không đặt tọa độ thủ công.
         form.setContentsMargins(28, 24, 28, 24)  # Khoảng đệm trái, trên, phải, dưới (pixel).
         form.setSpacing(14)  # Khoảng cách giữa các widget liền nhau.
         # 1. Tiêu đề và mô tả chỉ hiển thị, không gửi dữ liệu đến server.
         title = QLabel("TẠO PHÒNG THI")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        title.setStyleSheet("font-size: 26px; font-weight: bold; color: #1e3c72;")
+        title.setStyleSheet("font-size: 25px; font-weight: bold; color: #1e3c72;")
         form.addWidget(title)
         subtitle = QLabel("Thiết lập phòng thi và chia sẻ mã với sinh viên.")
         subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)

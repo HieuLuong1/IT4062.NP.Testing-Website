@@ -1,3 +1,4 @@
+from ui.theme import apply_theme
 """Màn hình sinh viên: xem phòng, nhập mã hoặc tham gia luyện tập công khai.
 
 Luồng: component phát signal -> worker -> TCP -> handler C -> SQLite.
@@ -26,14 +27,7 @@ class StudentView(QWidget):
         self.closing = False
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setObjectName("studentView")
-        self.setStyleSheet("""
-            QWidget { color: #334155; }
-            QPushButton { color: #1e3c72; background: white; border: 1px solid #dcdcdc; padding: 7px; border-radius: 6px; }
-            QPushButton:disabled { color: #64748b; background: #f1f5f9; }
-            QTableWidget { background: white; color: #334155; gridline-color: #e2e8f0;
-                selection-background-color: #e8eef8; selection-color: #1e3c72; }
-            QHeaderView::section { background: #e8eef8; color: #1e3c72; padding: 8px; border: none; }
-        """)
+        apply_theme(self)
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         self.stack = QStackedWidget()

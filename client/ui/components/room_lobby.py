@@ -1,3 +1,4 @@
+from ui.theme import apply_theme
 """Trang chi tiết phòng/phòng chờ dùng chung cho teacher và student.
 
 Dữ liệu và trạng thái do server quyết định. Poll mỗi 3 giây vì client hiện dùng
@@ -71,14 +72,7 @@ class RoomLobby(QWidget):
         self.timer = QTimer(self)
         self.timer.setInterval(3000)
         self.timer.timeout.connect(lambda: self.refresh(quiet=True))
-        self.setStyleSheet("""
-            QWidget { color: #334155; }
-            QPushButton { color: #1e3c72; background: white; border: 1px solid #dcdcdc; padding: 7px; border-radius: 6px; }
-            QPushButton:disabled { color: #64748b; background: #f1f5f9; }
-            QTableWidget { background: white; color: #334155; gridline-color: #e2e8f0;
-                selection-background-color: #e8eef8; selection-color: #1e3c72; }
-            QHeaderView::section { background: #e8eef8; color: #1e3c72; padding: 8px; border: none; }
-        """)
+        apply_theme(self)
         self._update_buttons()
 
     def activate(self):

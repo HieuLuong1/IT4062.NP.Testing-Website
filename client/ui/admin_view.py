@@ -1,3 +1,4 @@
+from ui.theme import apply_theme
 """Giao diện Quản trị viên: duyệt đăng ký, khóa/mở khóa tài khoản người dùng."""
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
@@ -81,7 +82,7 @@ class AdminView(QWidget):
 
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setObjectName("adminView")
-        self.setStyleSheet("QWidget#adminView { background-color: #f7f9fa; }")
+        apply_theme(self)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(24, 20, 24, 20)
@@ -92,7 +93,7 @@ class AdminView(QWidget):
         title_box = QVBoxLayout()
         title_box.setSpacing(2)
         title = QLabel("QUẢN TRỊ TÀI KHOẢN")
-        title.setStyleSheet("font-size: 22px; font-weight: bold; color: #1e3c72;")
+        title.setStyleSheet("font-size: 24px; font-weight: bold; color: #1e3c72;")
         subtitle = QLabel("Phê duyệt yêu cầu đăng ký mới và quản lý trạng thái hoạt động của tài khoản.")
         subtitle.setStyleSheet("font-size: 13px; color: #64748b;")
         title_box.addWidget(title)
@@ -184,28 +185,6 @@ class AdminView(QWidget):
         self.table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.table.setAlternatingRowColors(True)
         self.table.setShowGrid(False)
-        self.table.setStyleSheet("""
-            QTableWidget {
-                background-color: #ffffff;
-                alternate-background-color: #f8fafc;
-                border: none;
-                font-size: 13px;
-                color: #1f2937;
-            }
-            QHeaderView::section {
-                background-color: #f1f5f9;
-                color: #334155;
-                font-weight: bold;
-                font-size: 13px;
-                padding: 10px 8px;
-                border: none;
-                border-bottom: 1px solid #e2e8f0;
-            }
-            QTableWidget::item {
-                padding: 8px;
-                border-bottom: 1px solid #f1f5f9;
-            }
-        """)
 
         header_view = self.table.horizontalHeader()
         header_view.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
@@ -238,7 +217,7 @@ class AdminView(QWidget):
         lbl_title = QLabel(title)
         lbl_title.setStyleSheet("font-size: 12px; color: #64748b; font-weight: 600;")
         lbl_val = QLabel(value)
-        lbl_val.setStyleSheet(f"font-size: 22px; color: {accent}; font-weight: bold;")
+        lbl_val.setStyleSheet(f"font-size: 24px; color: {accent}; font-weight: bold;")
         box.addWidget(lbl_title)
         box.addWidget(lbl_val)
         return card, lbl_val

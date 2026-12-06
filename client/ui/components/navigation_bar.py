@@ -13,16 +13,21 @@ class NavigationBar(QWidget):
     navigation_selected = pyqtSignal(str)
 
     def __init__(self, user_info=None, parent=None):
+        """Ghép TopBar và RoomNavigation, nối các signal ra cửa sổ chính.
+
+        user_info là dictionary thông tin hiển thị; parent là widget cha.
+        Giữ alias các nút cũ để code tích hợp không cần thay đổi. Returns: None."""
         super().__init__(parent)
         self.user_info = user_info or {"name": "User", "email": "user@sis.hust.edu.vn", "role": "STUDENT"}
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
+        layout.setSpacing(0)  # Hai thanh nằm sát nhau, không có khe trống.
         self.top_bar = TopBar(self.user_info)
         self.room_navigation = RoomNavigation(self.user_info)
         layout.addWidget(self.top_bar)
         layout.addWidget(self.room_navigation)
 
+        # Tín hiệu từ component con được xử lý/chuyển tiếp lên cửa sổ dùng NavigationBar.
         self.top_bar.profile_clicked.connect(self._on_profile)
         self.top_bar.logout_clicked.connect(self._on_logout)
         self.top_bar.notification_clicked.connect(self.notification_clicked.emit)
@@ -36,12 +41,17 @@ class NavigationBar(QWidget):
         self.lbl_role = self.room_navigation.lbl_role
 
     def set_user_info(self, user_info):
-        """Đồng bộ thông tin người dùng ở cả hai thanh."""
+        """Đồng bộ thông tin mới cho cả top bar và thanh danh mục.
+
+        Args: user_info là dictionary tên, email, role. Returns: None."""
         self.user_info = user_info
         self.top_bar.set_user_info(user_info)
         self.room_navigation.set_user_info(user_info)
 
     def _on_profile(self):
+        """Phát sự kiện hồ sơ và mở hộp thoại thông tin tài khoản hiện tại.
+
+        Không truy vấn DB; dữ liệu lấy từ self.user_info. Returns: None."""
         self.profile_clicked.emit()
         QMessageBox.information(
             self, "Thông tin cá nhân",
@@ -51,9 +61,13 @@ class NavigationBar(QWidget):
         )
 
     def _on_logout(self):
+        """Hỏi xác nhận rồi phát logout_clicked nếu người dùng chọn Yes.
+
+        Cửa sổ/controller nhận signal mới quyết định bước tiếp theo. Hàm này
+        không tự gửi LOGOUT qua TCP. Returns: None."""
         confirm = QMessageBox.question(
             self, "Xác nhận", "Bạn có chắc chắn muốn đăng xuất?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
         )
-        if confirm == QMessageBox.StandardButton.Yes:
+        if confirm == QMessageBox.StandardButton.Yes:  # No hoặc đóng hộp thoại thì không phát yêu cầu đăng xuất.
             self.logout_clicked.emit()

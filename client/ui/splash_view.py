@@ -22,13 +22,13 @@ class SplashScreen(QWidget):
 
         # 1. Logo
         lbl_logo = QLabel("SOICTest")
-        lbl_logo.setFont(QFont("DejaVu Sans", 34, QFont.Weight.Bold))
+        lbl_logo.setFont(QFont("Segoe UI", 34, QFont.Weight.Bold))
         lbl_logo.setStyleSheet("color: white; background: transparent;")
         lbl_logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         # 2. Slogan
         lbl_slogan = QLabel("Ứng dụng thi trắc nghiệm cho sinh viên")
-        lbl_slogan.setFont(QFont("DejaVu Sans", 13))
+        lbl_slogan.setFont(QFont("Segoe UI", 13))
         lbl_slogan.setStyleSheet("color: #e0e6ed; background: transparent;")
         lbl_slogan.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
@@ -37,7 +37,7 @@ class SplashScreen(QWidget):
 
         # 4. Status
         lbl_status = QLabel("Đang khởi tạo kết nối mạng...")
-        lbl_status.setFont(QFont("DejaVu Sans", 10))
+        lbl_status.setFont(QFont("Segoe UI", 10))
         lbl_status.setStyleSheet("color: #a0b2c6; background: transparent;")
         lbl_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
