@@ -27,11 +27,18 @@ class LocalHandlerConnection:
     """
 
     def __init__(self, database):
+        """Giữ đường dẫn SQLite tạm và buffer phản hồi cho transport demo cũ.
+
+        Không mở socket. database là Path tới DB của launcher; response chứa byte
+        stdout của chương trình C. Returns: None."""
         self.database = database
         self.response = b""
 
     def sendall(self, data):
-        """Gọi handler C bằng danh sách tham số, không thông qua shell."""
+        """Nhận bản tin byte từ NetworkClient và gọi handler C bằng subprocess.
+
+        Args: data là một dòng UTF-8 có LF. Không dùng shell nên tên phòng không
+        được thực thi như lệnh hệ điều hành. Timeout tối đa 5 giây. Returns: None."""
         result = subprocess.run(
             [str(ROOT / "server/bin/room_demo"), str(self.database),
              data.decode("utf-8").removesuffix("\n")],
@@ -40,16 +47,22 @@ class LocalHandlerConnection:
         self.response = result.stdout  # Byte phản hồi OK/ERR do handler C ghi ra stdout.
 
     def recv(self, size):
-        """Trả các byte phản hồi để bộ đọc dòng của NetworkClient xử lý."""
+        """Mô phỏng recv(size): lấy tối đa size byte và giữ phần dư trong buffer.
+
+        Returns: bytes; b"" nếu hết dữ liệu. Chỉ dùng demo cũ, không dùng TCP thật."""
         chunk, self.response = self.response[:size], self.response[size:]  # Mô phỏng đọc socket theo số byte.
         return chunk
 
     def close(self):
+        """Xóa phản hồi đang giữ; không đóng server hay xóa file database. Returns: None."""
         self.response = b""
 
 
 def prepare_database(path):
-    """Nạp schema thật và tạo giáo viên mẫu chỉ trong database tạm."""
+    """Nạp schema thật và tạo giáo viên ID 1 trong DB tạm của demo cũ.
+
+    Args: path là đường dẫn DB tạm. with sqlite3.connect tự commit khi thành
+    công hoặc rollback khi có ngoại lệ; không dùng để ghi DB chính. Returns: None."""
     with sqlite3.connect(path) as db:
         db.executescript((ROOT / "server/data/schema.sql").read_text())  # Dùng đúng bảng/ràng buộc của dự án.
         db.execute(
@@ -63,6 +76,10 @@ class RoomDemoWindow(TeacherView):
     """Dùng form thật, bổ sung bảng đọc SQLite để nhìn thấy phòng đã lưu."""
 
     def __init__(self, network, database, connection_label="Không dùng đăng nhập/TCP"):
+        """Nhúng form thật, thêm nhãn chế độ demo và bảng quan sát DB.
+
+        Args: network là đối tượng giao tiếp, database là file DB demo,
+        connection_label mô tả transport. Bảng chỉ đọc, không sửa dữ liệu. Returns: None."""
         super().__init__(network)  # Tái sử dụng form thật; chỉ thêm phần quan sát DB cho test.
         self.database = database
         self.setWindowTitle("TEST TẠO PHÒNG — C + SQLite tạm")
@@ -90,7 +107,10 @@ class RoomDemoWindow(TeacherView):
         self.layout().addWidget(self.table)
 
     def _show_result(self, result):
-        """Hiển thị kết quả bằng form thật, sau đó đọc lại bản ghi từ SQLite."""
+        """Hiển thị kết quả theo form thật rồi SELECT các phòng đã lưu.
+
+        Args: result là dictionary từ worker. SELECT để xác minh DB thực sự có
+        bản ghi, không chỉ hiển thị mã client nhận được. Returns: None."""
         super()._show_result(result)  # Hiện thông báo/mã bằng logic của giao diện thật.
         with sqlite3.connect(self.database) as db:
             rows = db.execute(
@@ -103,13 +123,18 @@ class RoomDemoWindow(TeacherView):
         self.table.resizeColumnsToContents()
 
     def closeEvent(self, event):
-        """Chờ handler hoàn tất trước khi launcher xóa database tạm."""
+        """Chờ worker hoàn tất rồi đóng cửa sổ; launcher mới được xóa DB tạm.
+
+        Args: event là sự kiện đóng Qt. Returns: None."""
         self.wait_for_request()
         super().closeEvent(event)
 
 
 def main():
-    """Build cầu nối, tạo DB tạm và mở form, không chạy server chính."""
+    """Chạy launcher demo cũ với DB tạm, không thay ứng dụng chính.
+
+    --smoke-test tự điền form, tạo hai phòng rồi kiểm tra tên rỗng và thoát.
+    Returns: mã thoát Qt; ngoại lệ được ném lại nếu smoke test thất bại."""
     subprocess.run(["make", "-C", str(ROOT / "server"), "room-demo"], check=True)
     app = QApplication(sys.argv[:1])
     with tempfile.TemporaryDirectory(prefix="soictest-room-demo-") as folder:
@@ -126,6 +151,10 @@ def main():
             timer = QTimer(window)
 
             def check_result():
+                """Mỗi nhịp timer kiểm tra worker xong chưa rồi chạy bước test kế tiếp.
+
+                step 0/1 tạo phòng, step 2 kiểm tra DB và thử tên rỗng, bước cuối xác nhận
+                không có bản ghi mới. Giới hạn ticks để không chờ vô hạn. Returns: None."""
                 try:
                     state["ticks"] += 1
                     assert state["ticks"] < 200, "Handler quá thời gian chờ"

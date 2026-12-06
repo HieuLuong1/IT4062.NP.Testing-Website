@@ -107,7 +107,6 @@ class AppController:
             self.app_win.close()
             self.app_win = None
         self.network.logout()
-        self.network.connect()
         self.auth_win.login_form.txt_pwd.clear()
         self.auth_win.show()
         self._center_window(self.auth_win)

@@ -1,15 +1,24 @@
 import socket
 import hashlib
+import threading
 
 class NetworkClient:
     def __init__(self, host: str = "127.0.0.1", port: int = 8080):
+        """Lưu host/port và tạo trạng thái kết nối ban đầu, chưa mở socket.
+
+        Args: host là địa chỉ server, port mặc định 8080. sock=None là chưa có
+        kết nối; buffer chứa byte phản hồi chưa xử lý hết. Returns: None."""
+        self._request_lock = threading.Lock()  # Một lần gửi/nhận mỗi thời điểm trên socket chung.
         self.host = host
         self.port = port
         self.sock = None
         self._recv_buffer = b""  # Giữ byte chưa dùng hết giữa các lần đọc bản tin.
 
     def connect(self) -> bool:
-        """Mở kết nối TCP tới Server C."""
+        """Mở socket TCP IPv4 tới host/port và đặt timeout 5 giây.
+
+        Returns: True nếu kết nối được, False nếu có lỗi. Socket mới chưa có
+        phiên đăng nhập; ứng dụng phải thực hiện LOGIN trước khi tạo phòng."""
         try:
             self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             self.sock.settimeout(5.0)  # Timeout 5 giây tránh treo UI nếu server sập
@@ -21,7 +30,22 @@ class NetworkClient:
             return False
 
     def send_command(self, raw_cmd: str) -> str:
-        """Gửi lệnh kết thúc bằng \\n và nhận dòng phản hồi từ Server C."""
+        """Gửi một dòng UTF-8 và chờ một dòng phản hồi trên cùng socket.
+
+        Args:
+            raw_cmd: Lệnh chưa có LF, ví dụ CREATE_ROOM|Tên|official|private.
+        Returns:
+            Chuỗi phản hồi không còn LF/CR, hoặc ERR|... nếu kết nối lỗi.
+
+        Bộ đệm giữ byte dư cho lần đọc sau. Hàm đồng bộ nên yêu cầu tạo phòng
+        được gọi trong worker. Chưa phân loại Server Push bất đồng bộ."""
+        # Các worker có thể dùng cùng client; khóa cả cặp gửi/nhận để không lấy
+        # nhầm phản hồi của nhau. Không khóa riêng từng send hoặc recv.
+        with self._request_lock:
+            return self._send_command_locked(raw_cmd)
+
+    def _send_command_locked(self, raw_cmd: str) -> str:
+        """Gửi/nhận một dòng; chỉ gọi khi send_command() đang giữ request lock."""
         if not self.sock:
             if not self.connect():
                 return "ERR|DISCONNECTED"
@@ -34,11 +58,11 @@ class NetworkClient:
 
             # 2. Nhận dòng phản hồi từ Server
             while b"\n" not in self._recv_buffer:  # Một lần recv có thể chưa nhận đủ bản tin.
-                chunk = self.sock.recv(1024)
-                if not chunk:
+                chunk = self.sock.recv(1024)  # Nhận tối đa 1024 byte, không bảo đảm đủ một dòng.
+                if not chunk:  # recv trả b"" nghĩa là đầu bên kia đã đóng kết nối.
                     raise ConnectionResetError("Server đã đóng kết nối")
                 self._recv_buffer += chunk  # Ghép byte trước; tránh giải mã giữa một ký tự UTF-8.
-                if len(self._recv_buffer) > 65536:
+                if len(self._recv_buffer) > 65536:  # Chặn phản hồi quá lớn trước khi buffer tăng mãi.
                     raise ValueError("Phản hồi vượt giới hạn 64 KiB")
 
             line, self._recv_buffer = self._recv_buffer.split(b"\n", 1)  # Lấy một dòng, giữ phần dư.
@@ -47,7 +71,7 @@ class NetworkClient:
         except socket.timeout:
             # Bỏ kết nối để phản hồi đến muộn không bị nhận nhầm cho lệnh sau.
             self.close()
-            return "ERR|TIMEOUT"
+            return "ERR|TIMEOUT"  # Đã gửi chưa chắc chưa lưu; không tự gửi CREATE_ROOM lại.
         except Exception as e:
             print(f"[Network] Lỗi nhận dữ liệu: {e}")
             self.close()
@@ -208,24 +232,35 @@ class NetworkClient:
         return {"success": False, "message": self._map_error(parts, "Thao tác quản trị thất bại.")}
 
     def close(self):
-        """Đóng socket khi thoát hoặc logout."""
+        """Xóa buffer và đóng socket hiện tại nếu có.
+
+        Đây là đóng kết nối cục bộ, không gửi lệnh LOGOUT. Dữ liệu phiên cũ
+        không được giữ cho kết nối sau. Returns: None."""
         self._recv_buffer = b""  # Xóa dữ liệu phiên cũ để không lẫn vào kết nối tiếp theo.
         if self.sock:
             try:
                 self.sock.close()
             except Exception:
-                pass
+                pass  # Đóng socket theo cách best-effort; vẫn xóa tham chiếu ở dòng sau.
             self.sock = None
     def create_room(self, name: str, room_type: str, visibility: str) -> dict:
-        """Gửi CREATE_ROOM; ID giáo viên được server lấy từ phiên đăng nhập.
+        """Kiểm tra dữ liệu, gửi CREATE_ROOM và chuyển phản hồi thành dictionary.
 
-        Tên tối đa 200 byte UTF-8; không cho ký tự điều khiển hoặc dấu | vì
-        giao thức dùng | chia trường và LF kết thúc bản tin.
-        """
+        Args:
+            name: Tên phòng; sau strip phải có 1–200 byte UTF-8.
+            room_type: official (thi thật) hoặc practice (luyện tập).
+            visibility: public (công khai) hoặc private (riêng tư).
+        Returns:
+            {success: True, room_id: int, room_code: str} khi thành công;
+            {success: False, message: str} khi dữ liệu, kết nối hoặc server lỗi.
+
+        Không gửi ID giáo viên: server lấy từ ClientSession. Không tự kết nối
+        lại hay retry vì socket mới chưa đăng nhập và lần gửi trước có thể đã lưu."""
         name = name.strip()  # Bỏ khoảng trắng hai đầu trước khi kiểm tra và gửi.
         if (not name or len(name.encode("utf-8")) > 200  # Giới hạn theo BYTE giống buffer C, không theo số chữ.
                 or "|" in name or any(ord(c) < 32 or ord(c) == 127 for c in name)):
             return {"success": False, "message": "Tên phòng phải có 1–200 byte UTF-8, không chứa | hoặc ký tự điều khiển."}
+        # Enum phải giống CHECK trong schema.sql; nhãn tiếng Việt chỉ nằm ở giao diện.
         if room_type not in ("official", "practice") or visibility not in ("public", "private"):
             return {"success": False, "message": "Chế độ hoặc quyền hiển thị không hợp lệ."}
 
@@ -233,12 +268,15 @@ class NetworkClient:
         if not self.sock:
             return {"success": False, "message": "Kết nối đã đóng. Vui lòng đăng nhập lại."}
         response = self.send_command(f"CREATE_ROOM|{name}|{room_type}|{visibility}")  # Không gửi ID giáo viên.
-        parts = response.split("|")
+        parts = response.split("|")  # Mong đợi [OK, CREATE_ROOM, ID, mã]; ERR được xử lý phía dưới.
         if (len(parts) == 4 and parts[:2] == ["OK", "CREATE_ROOM"]  # Chỉ chấp nhận đúng phản hồi tạo phòng.
+                # Kiểm tra ID trước int(): tránh lỗi chuyển số từ phản hồi sai định dạng.
                 and parts[2].isascii() and parts[2].isdigit() and int(parts[2]) > 0
+                # ASCII + isalnum giới hạn mã vào chữ/số, không nhận chữ Unicode ngoài hợp đồng.
                 and len(parts[3]) == 6 and parts[3].isascii() and parts[3].isalnum()):
             return {"success": True, "room_id": int(parts[2]), "room_code": parts[3]}  # Dữ liệu cho _show_result().
 
+        # Client tự diễn giải mã lỗi để UI không phải biết chi tiết giao thức.
         messages = {
             "UNAUTHENTICATED": "Vui lòng đăng nhập trước khi tạo phòng.",
             "FORBIDDEN": "Chỉ giảng viên đã được duyệt mới được tạo phòng.",

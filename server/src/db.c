@@ -30,6 +30,8 @@ static sqlite3 *g_db = NULL;
  * @return Kết nối dùng chung hoặc NULL nếu chưa khởi tạo. Không đóng ở caller.
  */
 sqlite3 *db_get_connection(void) {
+    /* static giới hạn truy cập biến trong file này; getter trả cùng con trỏ,
+     * không tạo DB mới và không chuyển quyền sở hữu cho handler tạo phòng. */
     return g_db;
 }
 
