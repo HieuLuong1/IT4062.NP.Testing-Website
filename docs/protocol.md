@@ -96,3 +96,68 @@ Kiểm tra tích hợp với binary server chính và DB tạm theo schema/seed 
 `.venv/bin/python server/tests/test_room_server.py` (cần build server trước).
 Các launcher trong .local/ và room_demo.py là công cụ test cũ, không dùng để
 khởi chạy ứng dụng chính.
+
+## 4. Danh sách và tham gia phòng dành cho sinh viên
+
+Các lệnh sau dùng socket đã đăng nhập. Server lấy user_id từ ClientSession,
+kiểm tra lại role=student, status=approved và hồ sơ students trong DB. Không
+nhận ID sinh viên từ client. Không cần sửa schema hiện tại.
+
+### Danh sách (một dòng UTF-8 kết thúc LF)
+
+- `LIST_ROOMS|MY|cursor`: chỉ phòng đã tham gia với room_students.status=active.
+- `LIST_ROOMS|PUBLIC_PRACTICE|cursor`: chỉ practice/public; loại phòng sinh viên
+  đang bị banned. Phòng đã active vẫn hiện, với joined=1.
+- Cursor đầu tiên là 0. Tối đa 20 phòng/trang, sắp tăng theo room_id.
+- Phản hồi: `OK|LIST_ROOMS|next_cursor|JSON_ARRAY` kèm LF.
+- next_cursor=0 nghĩa là hết; nếu khác 0, dùng làm cursor cho trang tiếp theo.
+- JSON được SQLite json_object() escape (cần SQLite có chức năng JSON), vì tên
+  phòng/tên giáo viên có thể chứa dấu nháy, dấu | hoặc xuống dòng. Phần client
+  chỉ split 3 dấu | đầu tiên, sau đó dùng json.loads cho toàn bộ phần còn lại.
+- Mỗi phòng có: room_id, room_name, type, visibility, teacher_name, joined (0/1).
+  Không trả room_code. Không gán trạng thái thi cho phòng; lịch/ca thuộc sessions.
+
+Ví dụ:
+
+```text
+LIST_ROOMS|MY|0
+OK|LIST_ROOMS|0|[{"room_id":1,"room_name":"Phòng LTM","type":"official","visibility":"private","teacher_name":"Giảng viên","joined":1}]
+```
+
+### Tham gia
+
+- `JOIN_ROOM_BY_CODE|code`: mã đúng 6 ký tự ASCII chữ/số, phân biệt hoa/thường.
+  Cho phép vào phòng thi thật bằng mã; luyện tập riêng tư cần có membership
+  active từ trước (giáo viên thêm). Có mã không tự vượt chính sách phòng riêng tư.
+- `JOIN_ROOM|room_id`: chỉ cho tự tham gia phòng luyện tập công khai từ danh sách.
+- Thành công: `OK|JOIN_ROOM|room_id` kèm LF. Nếu đã active thì cũng trả thành công,
+  không thêm bản ghi trùng. Không ghi đè banned bằng INSERT OR REPLACE.
+- Chỉ lưu room_students. Không tự tạo attempts hay bắt đầu làm bài.
+- Sau thành công client chuyển sang danh mục MY, tải trang đầu để xem phòng.
+- Lỗi: `ERR|CODE` kèm LF; các mã gồm UNAUTHENTICATED, FORBIDDEN, INVALID_REQUEST,
+  INVALID_ROOM_CODE, ROOM_NOT_FOUND, ROOM_BANNED, ROOM_PRIVATE, ROOM_NOT_PUBLIC,
+  DATABASE_ERROR, RESPONSE_TOO_LARGE. Không tự retry khi timeout; tải lại MY để
+  kiểm tra vì lần gửi trước có thể đã được lưu.
+
+### Phân chia code
+
+- student_rooms.c/.h: quyền student, lọc danh sách, lưu thành viên.
+- protocol.c: chuyển ba lệnh tới handler bằng DB chung và ID đăng nhập.
+- network.py: khóa cặp gửi/nhận trên cùng socket, validation, parser JSON/phản hồi.
+- StudentView: điều phối yêu cầu, trạng thái chờ, chuyển danh mục và phân trang.
+- JoinRoomForm/RoomList: component hiển thị và phát signal, không truy cập DB.
+- StudentRoomWorker: gọi network ở luồng phụ; không sửa widget từ luồng phụ.
+
+Kiểm tra với server chính và DB tạm theo schema/seed dự án:
+
+```bash
+make build-server
+.venv/bin/python server/tests/test_room_server.py
+.venv/bin/python server/tests/test_student_rooms.py
+QT_QPA_PLATFORM=offscreen .venv/bin/python server/tests/test_student_rooms_ui.py
+PYTHONPATH=client .venv/bin/python -m unittest discover -s client/tests
+```
+
+Chạy sử dụng: khởi động lại server bằng `make run-server`, sau đó mở
+`.venv/bin/python client/main.py`. DB mới nạp seed có sinh viên
+`sv.an20230001@sis.hust.edu.vn`, mật khẩu mẫu `password123`.

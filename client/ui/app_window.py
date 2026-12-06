@@ -2,6 +2,7 @@ from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QMainWindow, QWidget, QVBoxLayout, QStackedWidget, QLabel
 from ui.components.navigation_bar import NavigationBar
 from ui.teacher_view import TeacherView
+from ui.student_view import StudentView
 from ui.admin_view import AdminView
 
 
@@ -38,8 +39,8 @@ class AppWindow(QMainWindow):
 
     def _init_views(self):
         # Màn hình sinh viên
-        self.student_view = QLabel("Student View: Danh sách phòng thi và làm bài")
-        self.student_view.setStyleSheet("font-size: 16px; background-color: #f7f9fa;")
+        role = self.user_info.get("role", "STUDENT").upper()
+        self.student_view = StudentView(self.network, auto_load=(role == "STUDENT"))
 
         # Màn hình giảng viên
         self.teacher_view = TeacherView(self.network)
@@ -62,6 +63,9 @@ class AppWindow(QMainWindow):
             self.content_stack.setCurrentWidget(self.student_view)
 
     def _on_navigation_change(self, target: str):
+        if self.user_info.get("role", "STUDENT").upper() == "STUDENT":
+            self.student_view.show_category(target)
+            return
         if target == "MY_EXAMS":
             print("[Nav Event] Người dùng chọn: Phòng thi của bạn")
         elif target == "PRACTICE":
@@ -69,6 +73,7 @@ class AppWindow(QMainWindow):
 
     def closeEvent(self, event):
         """Kết thúc các worker nền trước khi giải phóng cửa sổ."""
+        self.student_view.wait_for_request()
         self.teacher_view.wait_for_request()
         self.admin_view.wait_for_request()
         super().closeEvent(event)

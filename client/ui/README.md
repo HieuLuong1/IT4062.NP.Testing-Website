@@ -25,3 +25,18 @@ AppWindow
 - Menu hiện tại là menu thả xuống ở nút ba gạch, chưa phải sidebar dọc.
 - Các chương trình test tạo phòng vẫn dùng TeacherView như trước; việc tách file
   không thay đổi giao thức TCP hoặc handler C.
+
+## Màn hình sinh viên
+
+StudentView được ghép trong AppWindow và dùng chung NavigationBar. Menu MY_EXAMS
+chuyển về danh mục MY, PRACTICE chuyển về PUBLIC_PRACTICE.
+
+- components/join_room_form.py: ô mã và nút tham gia, phát signal join_requested.
+- components/room_list.py: bảng phòng, hai tab, tải lại, trang trước/sau, nút tham gia.
+- student_view.py: chỉ một worker mỗi lúc; ghi nhớ cursor và cập nhật MY sau khi join.
+- workers/student_room_worker.py: gọi list_rooms/join_room_by_code/join_public_room.
+- network.py: giữ request lock trong cả send và recv để không lẫn phản hồi.
+
+MY chỉ hiển thị thành viên active. Danh sách chung chỉ luyện tập công khai và
+không có phòng bị banned. Không trả mã phòng từ API danh sách. Sau tham gia chỉ
+hiển thị danh sách đã cập nhật; phần ca thi/làm bài thuộc chức năng tiếp theo.
