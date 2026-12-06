@@ -1,3 +1,4 @@
+from ui.theme import apply_theme
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QWidget, QFrame, QLabel, QVBoxLayout, QHBoxLayout,
@@ -241,7 +242,7 @@ class AuthView(QWidget):
         self.setMinimumSize(960, 640)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setObjectName("authView")
-        self.setStyleSheet("QWidget#authView { background-color: #f7f9fa; }")
+        apply_theme(self)
 
         self.stack = QStackedWidget(self)
         self.login_form = LoginForm()
