@@ -5,6 +5,7 @@ import sys
 if "WAYLAND_DISPLAY" in os.environ and ("WSL_DISTRO_NAME" in os.environ or "WSL_INTEROP" in os.environ):
     os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
 
+from dotenv import load_dotenv
 from PyQt6.QtWidgets import QApplication, QMessageBox
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtCore import QTimer
@@ -14,11 +15,16 @@ from ui.auth_view import AuthView
 from ui.app_window import AppWindow
 from network import NetworkClient
 
+# Nạp biến từ file .env (nếu có) ở thư mục dự án
+load_dotenv()
+
 
 class AppController:
     def __init__(self):
-        # 1. Khởi tạo đối tượng mạng kết nối tới Server C
-        self.network = NetworkClient(host="127.0.0.1", port=8080)
+        # 1. Lấy IP & Port của Server C từ CLI -> .env -> mặc định (127.0.0.1:9090)
+        host = sys.argv[1] if len(sys.argv) > 1 else os.getenv("NETWORK_HOST", "127.0.0.1")
+        port = int(sys.argv[2]) if len(sys.argv) > 2 else int(os.getenv("NETWORK_PORT", "9090"))
+        self.network = NetworkClient(host=host, port=port)
 
         # 2. Tính kích thước cửa sổ chuẩn theo màn hình
         screen = QGuiApplication.primaryScreen().availableGeometry()
@@ -50,7 +56,7 @@ class AppController:
 
     def _init_network(self):
         if not self.network.connect():
-            print("[Warning] Chưa bật server C! Vui lòng bật server C trước khi đăng nhập.")
+            print(f"[Warning] Chưa kết nối được Server C tại {self.network.host}:{self.network.port}!")
 
     def _show_auth(self):
         self.splash.finish(self.auth_win)
@@ -70,7 +76,7 @@ class AppController:
         else:
             err = res.get("message", "Lỗi không xác định")
             if err == "DISCONNECTED":
-                msg = "Không thể kết nối tới Server C! Hãy đảm bảo server đang chạy ở cổng 8080."
+                msg = f"Không thể kết nối tới Server C tại {self.network.host}:{self.network.port}! Hãy đảm bảo server đang chạy."
             elif err == "TIMEOUT":
                 msg = "Máy chủ phản hồi quá lâu (Timeout)!"
             else:

@@ -134,3 +134,30 @@ INSERT INTO room_students (room_id, student_id, status) VALUES
 (1, 7, 'active'),
 (1, 8, 'active'),
 (1, 9, 'active');
+
+-- Cập nhật dữ liệu 
+-- Cập nhật chi tiết bài làm cho Dũng (3), Hà (4), Giang (5)
+INSERT INTO attempt_questions (attempt_question_id, attempt_id, question_id) VALUES
+(7, 3, 1), (8, 3, 2), (9, 3, 3),
+(10, 4, 1), (11, 4, 2), (12, 4, 3),
+(13, 5, 1), (14, 5, 2), (15, 5, 3);
+
+INSERT INTO answers (answer_id, attempt_question_id, selected_option_id, answer_text, is_correct, score) VALUES
+-- Dũng (attempt_id = 3): đúng 3/3 -> 10.00
+(6, 7, 2, NULL, 1, 3.33),
+(7, 8, 5, NULL, 1, 3.33),
+(8, 9, NULL, 'SO_REUSEADDR', 1, 3.34),
+
+-- Hà (attempt_id = 4): sai câu 1 (chọn 1), sai câu 2 (chọn 6), đúng câu 3 -> 3.33
+(9, 10, 1, NULL, 0, 0.0),
+(10, 11, 6, NULL, 0, 0.0),
+(11, 12, NULL, 'so_reuseaddr', 1, 3.33),
+
+-- Giang (attempt_id = 5): đúng câu 1 (chọn 2), đúng câu 2 (chọn 7), sai câu 3 -> 6.67
+(12, 13, 2, NULL, 1, 3.33),
+(13, 14, 7, NULL, 1, 3.34),
+(14, 15, NULL, 'SO_KEEPALIVE', 0, 0.0);
+
+UPDATE attempts SET score = 10.00 WHERE attempt_id = 3;
+UPDATE attempts SET score = 3.33 WHERE attempt_id = 4;
+UPDATE attempts SET score = 6.67 WHERE attempt_id = 5;

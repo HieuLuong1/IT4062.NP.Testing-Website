@@ -149,5 +149,14 @@ void protocolDispatch(ClientSession *client, const char *line, char *resp, size_
         handleSubmitExam(db_get_connection(), client->user_id, client->role, atoi(fields[1]), resp, resp_size);
         return;
     }
+    //EXPORT_ROOM_DETAIL|<roomCode>
+    if(strcmp(cmd, "EXPORT_ROOM_DETAIL") == 0){
+    if(nFields != 2 || strlen(fields[1]) == 0){
+        snprintf(resp, resp_size, "ERR|INVALID_PARAMS");
+        return;
+    }
+    handleExportRoomDetail(db_get_connection(), client->user_id, client->role, fields[1], resp, resp_size);
+    return;
+}
     snprintf(resp, resp_size, "ERR|UNKNOWN_COMMAND"); /* Không để client chờ đến timeout. */
 }

@@ -1,19 +1,22 @@
+import os
+import csv
 import socket
 import hashlib
 import json
 import threading
 
+
 class NetworkClient:
-    def __init__(self, host: str = "127.0.0.1", port: int = 8080):
+    def __init__(self, host: str = "127.0.0.1", port: int = 9090):
         """Lưu host/port và tạo trạng thái kết nối ban đầu, chưa mở socket.
 
-        Args: host là địa chỉ server, port mặc định 8080. sock=None là chưa có
+        Args: host là địa chỉ server, port mặc định 9090. sock=None là chưa có
         kết nối; buffer chứa byte phản hồi chưa xử lý hết. Returns: None."""
         self._request_lock = threading.Lock()  # Một lần gửi/nhận mỗi thời điểm trên socket chung.
         self.host = host
         self.port = port
         self.sock = None
-        self._recv_buffer = b""  # Giữ byte chưa dùng hết giữa các lần đọc bản tin.
+        self._recv_buffer = b""
 
     def connect(self) -> bool:
         """Mở socket TCP IPv4 tới host/port và đặt timeout 5 giây.
@@ -22,7 +25,7 @@ class NetworkClient:
         phiên đăng nhập; ứng dụng phải thực hiện LOGIN trước khi tạo phòng."""
         try:
             self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            self.sock.settimeout(5.0)  # Timeout 5 giây tránh treo UI nếu server sập
+            self.sock.settimeout(5.0)
             self.sock.connect((self.host, self.port))
             return True
         except Exception as e:
@@ -52,10 +55,9 @@ class NetworkClient:
                 return "ERR|DISCONNECTED"
 
         try:
-            # 1. Gửi gói tin
-            message = raw_cmd.strip() + "\n"  # LF đánh dấu hết một bản tin trên luồng TCP.
+            message = raw_cmd.strip() + "\n"
             print(f"[Client -> Server] {message.strip()}", flush=True)
-            self.sock.sendall(message.encode("utf-8"))  # Mã hóa tiếng Việt thành byte, gửi đủ toàn bộ yêu cầu.
+            self.sock.sendall(message.encode("utf-8"))
 
             # 2. Nhận dòng phản hồi từ Server
             while b"\n" not in self._recv_buffer:  # Một lần recv có thể chưa nhận đủ bản tin.
@@ -66,11 +68,10 @@ class NetworkClient:
                 if len(self._recv_buffer) > 65536:  # Chặn phản hồi quá lớn trước khi buffer tăng mãi.
                     raise ValueError("Phản hồi vượt giới hạn 64 KiB")
 
-            line, self._recv_buffer = self._recv_buffer.split(b"\n", 1)  # Lấy một dòng, giữ phần dư.
+            line, self._recv_buffer = self._recv_buffer.split(b"\n", 1)
             print(f"[Server -> Client] {line.decode('utf-8').rstrip(chr(13))}", flush=True)
-            return line.decode("utf-8").rstrip("\r")  # Chỉ giải mã khi đã nhận đủ dòng; chấp nhận CRLF.
+            return line.decode("utf-8").rstrip("\r")
         except socket.timeout:
-            # Bỏ kết nối để phản hồi đến muộn không bị nhận nhầm cho lệnh sau.
             self.close()
             return "ERR|TIMEOUT"  # Đã gửi chưa chắc chưa lưu; không tự gửi CREATE_ROOM lại.
         except Exception as e:
@@ -103,18 +104,19 @@ class NetworkClient:
             "INVALID_NAME": "Họ và tên không hợp lệ (tối thiểu 2 ký tự, không chứa | hoặc ;).",
             "EMAIL_ALREADY_EXISTS": "Email này đã được đăng ký.",
             "DATABASE_ERROR": "Lỗi cơ sở dữ liệu trên server.",
+            "DB_ERROR": "Lỗi truy vấn cơ sở dữ liệu trên server.",
             "DB_QUERY_FAILED": "Không thể truy vấn danh sách người dùng.",
             "UNAUTHORISED": "Phiên đăng nhập không hợp lệ hoặc đã hết hạn.",
             "PERMISSION_DENIED": "Chức năng này chỉ dành cho Quản trị viên (Admin).",
             "CANNOT_LOCK_SELF": "Không thể tự khóa hoặc từ chối tài khoản của chính mình.",
             "USER_NOT_FOUND": "Không tìm thấy người dùng.",
+            "ROOM_NOT_FOUND": "Không tìm thấy phòng thi hoặc bạn không có quyền truy cập phòng này.",
             "INVALID_USER_ID": "Mã người dùng không hợp lệ.",
             "INVALID_FILTER": "Bộ lọc trạng thái không hợp lệ.",
         }
         return messages.get(code, server_msg or code or fallback)
 
     def login(self, email: str, raw_pwd: str) -> dict:
-        """Băm mật khẩu SHA-256 và gửi lệnh LOGIN|<email>|<pwd_hash>."""
         email = email.strip()
         if not email or not raw_pwd or " " in email or self._has_control_or_delim(email):
             return {"success": False, "message": "Email hoặc mật khẩu không hợp lệ."}
@@ -122,9 +124,6 @@ class NetworkClient:
         pwd_hash = hashlib.sha256(raw_pwd.encode("utf-8")).hexdigest()
         response = self.send_command(f"LOGIN|{email}|{pwd_hash}")
 
-        # Phản hồi chuẩn từ Server:
-        # Thành công: OK|<ROLE>|<FULLNAME>|<USER_ID>
-        # Thất bại:   ERR|<CODE>|<MESSAGE>
         parts = response.split("|")
         if parts[0] == "OK":
             user_id = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else 0
@@ -138,7 +137,6 @@ class NetworkClient:
         return {"success": False, "message": self._map_error(parts, response)}
 
     def register(self, email: str, raw_pwd: str, fullname: str, role: str) -> dict:
-        """Băm mật khẩu SHA-256 và gửi lệnh REGISTER|<email>|<pwd_hash>|<fullname>|<role>."""
         email = email.strip()
         fullname = " ".join(fullname.split())
         role = role.strip().lower()
@@ -161,7 +159,6 @@ class NetworkClient:
         return {"success": False, "message": self._map_error(parts, response)}
 
     def logout(self) -> dict:
-        """Gửi lệnh LOGOUT nếu đang kết nối rồi đóng socket."""
         if not self.sock:
             return {"success": True, "message": "Đã ngắt kết nối."}
         response = self.send_command("LOGOUT")
@@ -172,7 +169,6 @@ class NetworkClient:
         return {"success": False, "message": self._map_error(parts, response)}
 
     def admin_list_users(self, status_filter: str = "all") -> dict:
-        """Lấy danh sách tài khoản người dùng cho Admin."""
         status_filter = (status_filter or "all").strip().lower()
         if status_filter not in ("all", "pending", "approved", "blocked", "rejected"):
             return {"success": False, "message": "Bộ lọc trạng thái không hợp lệ."}
@@ -200,7 +196,6 @@ class NetworkClient:
         return {"success": False, "message": self._map_error(parts, "Không thể tải danh sách người dùng.")}
 
     def admin_user_action(self, action: str, user_id: int) -> dict:
-        """Thực hiện hành động Admin (ADMIN_APPROVE / REJECT / LOCK / UNLOCK)."""
         action_map = {
             "APPROVE": "ADMIN_APPROVE",
             "REJECT": "ADMIN_REJECT",
@@ -265,7 +260,6 @@ class NetworkClient:
         if room_type not in ("official", "practice") or visibility not in ("public", "private"):
             return {"success": False, "message": "Chế độ hoặc quyền hiển thị không hợp lệ."}
 
-        # Không tự mở kết nối mới: socket mới chưa có phiên đăng nhập.
         if not self.sock:
             return {"success": False, "message": "Kết nối đã đóng. Vui lòng đăng nhập lại."}
         response = self.send_command(f"CREATE_ROOM|{name}|{room_type}|{visibility}")  # Không gửi ID giáo viên.
@@ -275,7 +269,7 @@ class NetworkClient:
                 and parts[2].isascii() and parts[2].isdigit() and int(parts[2]) > 0
                 # ASCII + isalnum giới hạn mã vào chữ/số, không nhận chữ Unicode ngoài hợp đồng.
                 and len(parts[3]) == 6 and parts[3].isascii() and parts[3].isalnum()):
-            return {"success": True, "room_id": int(parts[2]), "room_code": parts[3]}  # Dữ liệu cho _show_result().
+            return {"success": True, "room_id": int(parts[2]), "room_code": parts[3]}
 
         # Client tự diễn giải mã lỗi để UI không phải biết chi tiết giao thức.
         messages = {
@@ -290,7 +284,7 @@ class NetworkClient:
             "DISCONNECTED": "Không thể kết nối server.",
             "TIMEOUT": "Chưa nhận được kết quả. Phòng có thể đã được tạo; kiểm tra trước khi gửi lại.",
         }
-        code = parts[1] if len(parts) > 1 and parts[0] == "ERR" else ""  # Mã lỗi -> thông báo tiếng Việt bên dưới.
+        code = parts[1] if len(parts) > 1 and parts[0] == "ERR" else ""
         return {"success": False, "message": messages.get(code, "Không nhận được phản hồi tạo phòng hợp lệ.")}
 
     def _student_room_error(self, response: str) -> dict:
@@ -378,3 +372,112 @@ class NetworkClient:
                 and 0 < int(parts[2]) <= 2**63 - 1):
             return {"success": True, "room_id": int(parts[2])}
         return self._student_room_error(response)
+
+    def list_result_rooms(self) -> dict:
+        if not self.sock:
+            return {"success": False, "message": "Kết nối đã đóng. Vui lòng đăng nhập lại."}
+        response = self.send_command("LIST_RESULT_ROOMS")
+        parts = response.split("|")
+        if len(parts) >= 3 and parts[0] == "OK" and parts[1] == "RESULT_ROOMS":
+            rooms = []
+            for item in parts[2].split(";"):
+                if not item:
+                    continue
+                cols = item.split("~")
+                if len(cols) >= 10:
+                    rooms.append({
+                        "room_code": cols[0],
+                        "room_name": cols[1],
+                        "course_id": int(cols[2]) if cols[2].isdigit() else 0,
+                        "course_name": cols[3],
+                        "session_id": int(cols[4]) if cols[4].isdigit() else 0,
+                        "session_name": cols[5],
+                        "submitted_count": int(cols[6]) if cols[6].isdigit() else 0,
+                        "avg_score": float(cols[7]),
+                        "max_score": float(cols[8]),
+                        "min_score": float(cols[9]),
+                    })
+            return {"success": True, "rooms": rooms}
+        return {"success": False, "message": self._map_error(parts, "Không thể tải danh sách phòng thi.")}
+
+    def export_room_detail(self, room_code: str, auto_save: bool = True, out_dir: str = ".") -> dict:
+        room_code = (room_code or "").strip()
+        if not room_code or self._has_control_or_delim(room_code):
+            return {"success": False, "message": "Mã phòng không hợp lệ."}
+        if not self.sock:
+            return {"success": False, "message": "Kết nối đã đóng. Vui lòng đăng nhập lại."}
+        response = self.send_command(f"EXPORT_ROOM_DETAIL|{room_code}")
+        parts = response.split("|")
+        if len(parts) >= 3 and parts[0] == "OK" and parts[1] == "ROOM_DETAIL":
+            records = []
+            max_q_count = 0
+            for item in parts[2].split(";"):
+                if not item:
+                    continue
+                cols = item.split("~")
+                if len(cols) >= 11:
+                    q_count = int(cols[2]) if cols[2].isdigit() else 0
+                    max_q_count = max(max_q_count, q_count)
+                    answers = [a.strip() for a in cols[10].split("^")] if cols[10] else []
+                    records.append({
+                        "session_id": int(cols[0]) if cols[0].isdigit() else 0,
+                        "session_name": cols[1],
+                        "question_count": q_count,
+                        "fullname": cols[3],
+                        "email": cols[4],
+                        "status": cols[5],
+                        "correct_count": int(cols[6]) if cols[6].isdigit() else 0,
+                        "score": float(cols[7]),
+                        "violation_count": int(cols[8]) if cols[8].isdigit() else 0,
+                        "submit_at": cols[9],
+                        "answers": answers,
+                    })
+
+            csv_path = ""
+            if auto_save:
+                os.makedirs(out_dir, exist_ok=True)
+                csv_path = os.path.abspath(os.path.join(out_dir, f"{room_code}_ket_qua.csv"))
+                self.save_room_detail_csv(csv_path, max_q_count, records)
+
+            return {
+                "success": True,
+                "max_question_count": max_q_count,
+                "records": records,
+                "csv_path": csv_path,
+            }
+        return {"success": False, "message": self._map_error(parts, "Không thể tải dữ liệu chi tiết phòng thi.")}
+
+    @staticmethod
+    def save_room_detail_csv(path: str, max_q: int, records: list[dict]) -> None:
+        with open(path, mode="w", newline="", encoding="utf-8-sig") as f:
+            writer = csv.writer(f)
+            writer.writerow(["BẢNG 1: CHI TIẾT CÂU TRẢ LỜI THÍ SINH"])
+            writer.writerow(["Ca thi", "Họ tên", "Email"] + [f"Câu {i + 1}" for i in range(max_q)])
+            for rec in records:
+                ans = rec["answers"]
+                q_len = rec["question_count"]
+                padded_ans = [
+                    ans[i] if i < len(ans) else ("No answer" if i < q_len else "")
+                    for i in range(max_q)
+                ]
+                writer.writerow([rec["session_name"], rec["fullname"], rec["email"]] + padded_ans)
+
+            writer.writerow([])
+            writer.writerow([])
+            writer.writerow(["BẢNG 2: THỐNG KÊ ĐIỂM VÀ VI PHẠM"])
+            writer.writerow([
+                "Ca thi", "Họ tên", "Email", "Số câu đúng", "Tổng số câu",
+                "Điểm", "Số lần vi phạm", "Trạng thái", "Thời gian nộp"
+            ])
+            for rec in records:
+                writer.writerow([
+                    rec["session_name"],
+                    rec["fullname"],
+                    rec["email"],
+                    rec["correct_count"],
+                    rec["question_count"],
+                    f"{rec['score']:.2f}",
+                    rec["violation_count"],
+                    rec["status"],
+                    rec["submit_at"],
+                ])
