@@ -11,6 +11,7 @@ from matplotlib.figure import Figure
 
 from ui.components.room_form import RoomForm
 from ui.components.teacher_rooms import TeacherRooms
+from ui.components.question_bank_panel import QuestionBankPanel
 from workers.create_room_worker import CreateRoomWorker
 from workers.stats_worker import LoadRoomsStatsWorker, LoadRoomDetailWorker
 
@@ -68,6 +69,8 @@ class TeacherView(QWidget):
 
         self.tab_stats = self._build_stats_tab()
         self.tabs.addTab(self.tab_stats, "Thống kê & Xuất kết quả")
+        self.question_bank = QuestionBankPanel(network)
+        self.tabs.addTab(self.question_bank, "Ngân hàng câu hỏi")
         self.tabs.currentChanged.connect(self._on_tab_changed)
         if auto_load:
             QTimer.singleShot(0, self.browser.activate)
@@ -139,6 +142,10 @@ class TeacherView(QWidget):
             self.browser.deactivate()
         if index == 2 and self.room_combo.count() == 0:
             self._load_rooms_list()
+        if index == 3:
+            self.question_bank.activate()
+        else:
+            self.question_bank.deactivate()
 
     def _load_rooms_list(self):
         if self.network is None or self.rooms_worker is not None:
@@ -321,6 +328,7 @@ class TeacherView(QWidget):
 
     def wait_for_request(self):
         self.browser.wait_for_request()
+        self.question_bank.wait_for_request()
         if self.worker is not None:
             self.worker.wait()
         if self.rooms_worker is not None:
