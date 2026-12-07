@@ -3,6 +3,7 @@
 #include <string.h>
 #include "server.h"
 #include "exam_room.h"
+#include "exam_manager.h"
 #include "student_rooms.h"
 #include "room_lobby.h"
 #include "logger.h"
@@ -164,5 +165,64 @@ void protocolDispatch(ClientSession *client, const char *line, char *resp, size_
     handleExportRoomDetail(db_get_connection(), client->user_id, client->role, fields[1], resp, resp_size);
     return;
 }
+    /* ---- Nhóm lệnh Quản lý Ngân hàng câu hỏi (exam_manager.c) ----
+     * Lưu ý: client->is_authenticated đã được kiểm tra ở trên; exam_manager.c sẽ kiểm tra tiếp vai trò Giảng viên & quyền sở hữu. */
+    if (!strcmp(cmd, "LIST_MY_CHAPTERS")) { manager_handle_list_chapters(db_get_connection(), client, resp, resp_size); return; }
+    if (!strcmp(cmd, "LIST_QUESTIONS")) {
+        /* Cú pháp: LIST_QUESTIONS|<course_id>|<type>|<difficulty>|<keyword> */
+        if (nFields != 5) { snprintf(resp, resp_size, "ERR|INVALID_PARAMS"); return; }
+        manager_handle_list_questions(db_get_connection(), client, fields[1], fields[2], fields[3], fields[4], resp, resp_size);
+        return;
+    }
+    if (!strcmp(cmd, "GET_QUESTION") || !strcmp(cmd, "DELETE_QUESTION")) {
+        /* Cú pháp: GET_QUESTION|<question_id> hoặc DELETE_QUESTION|<question_id> */
+        if (nFields != 2 || !*fields[1]) { snprintf(resp, resp_size, "ERR|INVALID_PARAMS"); return; }
+        if (!strcmp(cmd, "GET_QUESTION")) manager_handle_get_question(db_get_connection(), client, fields[1], resp, resp_size);
+        else manager_handle_delete_question(db_get_connection(), client, fields[1], resp, resp_size);
+        return;
+    }
+    if (!strcmp(cmd, "CREATE_QUESTION")) {
+        /* Cú pháp: CREATE_QUESTION|<chapter_id>|<type>|<difficulty>|<content>|<answers_payload> */
+        if (nFields != 6) { snprintf(resp, resp_size, "ERR|INVALID_PARAMS"); return; }
+        manager_handle_create_question(db_get_connection(), client, fields[1], fields[2], fields[3], fields[4], fields[5], resp, resp_size);
+        return;
+    }
+    if (!strcmp(cmd, "UPDATE_QUESTION")) {
+        /* Cú pháp: UPDATE_QUESTION|<question_id>|<chapter_id>|<type>|<difficulty>|<content>|<answers_payload> */
+        if (nFields != 7) { snprintf(resp, resp_size, "ERR|INVALID_PARAMS"); return; }
+        manager_handle_update_question(db_get_connection(), client, fields[1], fields[2], fields[3], fields[4], fields[5], fields[6], resp, resp_size);
+        return;
+    }
+    /* ---- Nhóm lệnh Quản lý Đề thi & Mở Ca thi (exam_manager.c) ---- */
+    if (!strcmp(cmd, "LIST_EXAMS")) {
+        /* Cú pháp: LIST_EXAMS|<course_id> (0 để lấy tất cả môn phụ trách) */
+        if (nFields != 2 || !*fields[1]) { snprintf(resp, resp_size, "ERR|INVALID_PARAMS"); return; }
+        manager_handle_list_exams(db_get_connection(), client, fields[1], resp, resp_size);
+        return;
+    }
+    if (!strcmp(cmd, "CREATE_EXAM")) {
+        /* Cú pháp: CREATE_EXAM|<course_id>|<title>|<duration_minute>|<question_count>|<status> */
+        if (nFields != 6) { snprintf(resp, resp_size, "ERR|INVALID_PARAMS"); return; }
+        manager_handle_create_exam(db_get_connection(), client, fields[1], fields[2], fields[3], fields[4], fields[5], resp, resp_size);
+        return;
+    }
+    if (!strcmp(cmd, "LIST_MY_SESSIONS")) {
+        /* Cú pháp: LIST_MY_SESSIONS|<room_id> (0 để lấy tất cả phòng GV quản lý) */
+        if (nFields != 2 || !*fields[1]) { snprintf(resp, resp_size, "ERR|INVALID_PARAMS"); return; }
+        manager_handle_list_sessions(db_get_connection(), client, fields[1], resp, resp_size);
+        return;
+    }
+    if (!strcmp(cmd, "CREATE_SESSION")) {
+        /* Cú pháp: CREATE_SESSION|<room_id>|<exam_id>|<session_name>|<start_time>|<end_time> */
+        if (nFields != 6) { snprintf(resp, resp_size, "ERR|INVALID_PARAMS"); return; }
+        manager_handle_create_session(db_get_connection(), client, fields[1], fields[2], fields[3], fields[4], fields[5], resp, resp_size);
+        return;
+    }
+    if (!strcmp(cmd, "UPDATE_SESSION_STATUS")) {
+        /* Cú pháp: UPDATE_SESSION_STATUS|<session_id>|<new_status> */
+        if (nFields != 3 || !*fields[1] || !*fields[2]) { snprintf(resp, resp_size, "ERR|INVALID_PARAMS"); return; }
+        manager_handle_update_session_status(db_get_connection(), client, fields[1], fields[2], resp, resp_size);
+        return;
+    }
     snprintf(resp, resp_size, "ERR|UNKNOWN_COMMAND"); /* Không để client chờ đến timeout. */
 }

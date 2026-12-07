@@ -113,6 +113,21 @@ class NetworkClient:
             "ROOM_NOT_FOUND": "Không tìm thấy phòng thi hoặc bạn không có quyền truy cập phòng này.",
             "INVALID_USER_ID": "Mã người dùng không hợp lệ.",
             "INVALID_FILTER": "Bộ lọc trạng thái không hợp lệ.",
+            "FORBIDDEN": server_msg or "Bạn không có quyền thực hiện thao tác này.",
+            "FORBIDDEN_COURSE": "Bạn không phụ trách môn học của chương này.",
+            "QUESTION_NOT_FOUND": "Không tìm thấy câu hỏi.",
+            "QUESTION_IN_USE": "Câu hỏi đã được sử dụng trong bài thi, không thể xóa.",
+            "INVALID_QUESTION_TYPE": "Dạng câu hỏi không hợp lệ.",
+            "INVALID_DIFFICULTY": "Mức độ khó không hợp lệ.",
+            "INVALID_CONTENT": "Nội dung câu hỏi quá ngắn hoặc chứa ký tự cấm (|, ;, ~).",
+            "INVALID_OPTIONS": server_msg or "Dữ liệu phương án trả lời không hợp lệ.",
+            "INSUFFICIENT_QUESTIONS": server_msg or "Ngân hàng câu hỏi của môn học chưa đủ số lượng cho đề thi.",
+            "INVALID_STATUS": "Trạng thái đề thi hoặc ca thi không hợp lệ.",
+            "INVALID_TIME_RANGE": "Thời gian phải theo định dạng YYYY-MM-DD HH:MM:SS và bắt đầu trước kết thúc.",
+            "EXAM_NOT_FOUND": "Không tìm thấy đề thi thuộc môn bạn phụ trách.",
+            "EXAM_NOT_PUBLISHED": "Chỉ có thể gắn đề thi ở trạng thái published vào ca thi.",
+            "SESSION_NOT_FOUND": "Không tìm thấy ca thi.",
+            "INVALID_TRANSITION": server_msg or "Không thể chuyển sang trạng thái này.",
         }
         return messages.get(code, server_msg or code or fallback)
 
@@ -553,3 +568,294 @@ class NetworkClient:
             return {"success": True, "details": details}
         except (ValueError, TypeError):
             return self._student_room_error("ERR|INVALID_RESPONSE")
+
+    # =========================================================================
+    # NHÓM HÀM QUẢN LÝ NGÂN HÀNG CÂU HỎI (Giảng viên)
+    # =========================================================================
+
+    @classmethod
+    def _has_q_forbidden(cls, text: str) -> bool:
+        """Kiểm tra text có chứa ký tự phân cách giao thức ('|', ';', '~') hoặc ký tự điều khiển không.
+
+        Args:
+            text: Chuỗi người dùng nhập vào (nội dung câu hỏi, đáp án, hoặc từ khóa).
+        Returns:
+            True nếu có ký tự cấm, False nếu an toàn để ghép vào bản tin TCP.
+        """
+        return cls._has_control_or_delim(text, disallow_semicolon=True) or ("~" in text)
+
+    def _encode_q_answers(self, q_type: str, answers: list[dict]) -> tuple[bool, str]:
+        """Kiểm tra tính hợp lệ của đáp án theo từng dạng câu hỏi và đóng gói thành chuỗi gửi Server.
+
+        Args:
+            q_type:  "single_choice", "multiple_choice", hoặc "short_answer".
+            answers: Danh sách dict dạng [{"is_correct": bool, "text": str}, ...].
+        Returns:
+            (True, payload_str) nếu hợp lệ; (False, thong_bao_loi) nếu thiếu/sai quy tắc đáp án.
+        """
+        if not answers:
+            return False, "Vui lòng nhập ít nhất 1 đáp án."
+
+        # Trường hợp 1: Câu điền từ ngắn -> nối các đáp án chấp nhận bằng ';'
+        if q_type == "short_answer":
+            texts = [(a.get("text") if isinstance(a, dict) else str(a)).strip() for a in answers]
+            texts = [t for t in texts if t]
+            if not texts or any(self._has_q_forbidden(t) for t in texts):
+                return False, "Đáp án ngắn không được rỗng hoặc chứa |, ;, ~."
+            return True, ";".join(texts)
+
+        # Trường hợp 2: Trắc nghiệm -> kiểm tra tối thiểu 2 phương án và số phương án đúng hợp lệ
+        encoded, correct = [], 0
+        for a in answers:
+            txt = a.get("text", "").strip()
+            if not txt:
+                continue
+            if self._has_q_forbidden(txt):
+                return False, "Nội dung phương án không được chứa |, ;, ~."
+            flag = 1 if a.get("is_correct") else 0
+            correct += flag
+            encoded.append(f"{flag}~{txt}")
+
+        if len(encoded) < 2:
+            return False, "Câu trắc nghiệm cần ít nhất 2 phương án có nội dung."
+        if q_type == "single_choice" and correct != 1:
+            return False, "Câu chọn 1 đáp án phải chọn đúng 1 phương án đúng."
+        if q_type == "multiple_choice" and correct < 1:
+            return False, "Câu nhiều đáp án cần chọn ít nhất 1 phương án đúng."
+        return True, ";".join(encoded)
+
+    def list_my_chapters(self) -> dict:
+        """Lấy danh sách môn học và chương thuộc quyền giảng dạy của Giảng viên đang đăng nhập.
+
+        Returns:
+            {"success": True, "chapters": [{"course_id", "course_name", "chapter_id", "chapter_title"}, ...]}
+            hoặc {"success": False, "message": str} nếu lỗi mạng / không đủ quyền.
+        """
+        parts = self._lobby_send("LIST_MY_CHAPTERS").split("|")
+        if len(parts) >= 3 and parts[:2] == ["OK", "MY_CHAPTERS"]:
+            chapters = [
+                {"course_id": int(c[0]), "course_name": c[1], "chapter_id": int(c[2]), "chapter_title": c[3]}
+                for row in parts[2].split(";") if row
+                for c in [row.split("~")] if len(c) >= 4 and c[0].isdigit() and c[2].isdigit()
+            ]
+            return {"success": True, "chapters": chapters}
+        return {"success": False, "message": self._map_error(parts, "Không thể tải danh sách chương học.")}
+
+    def list_questions(self, course_id: int = 0, q_type: str = "all", difficulty: str = "all", keyword: str = "") -> dict:
+        """Lọc và tìm kiếm câu hỏi trong các môn Giảng viên phụ trách.
+
+        Args:
+            course_id:  ID môn học (0 để lấy tất cả các môn được phân công).
+            q_type:     "all", "single_choice", "multiple_choice", hoặc "short_answer".
+            difficulty: "all", "easy", "medium", "hard", hoặc "very_hard".
+            keyword:    Từ khóa tìm trong nội dung câu hỏi (chuỗi rỗng nếu không lọc).
+        Returns:
+            {"success": True, "questions": [dict...]} (mỗi dict có cờ is_owner) hoặc {"success": False, "message": str}.
+        """
+        kw = " ".join((keyword or "").split())
+        if self._has_q_forbidden(kw):
+            return {"success": False, "message": "Từ khóa tìm kiếm không được chứa |, ;, ~."}
+        parts = self._lobby_send(f"LIST_QUESTIONS|{int(course_id)}|{q_type}|{difficulty}|{kw}").split("|")
+        if len(parts) >= 3 and parts[:2] == ["OK", "QUESTIONS"]:
+            questions = [
+                {"question_id": int(c[0]), "course_name": c[1], "chapter_title": c[2], "question_type": c[3],
+                 "difficulty": c[4], "is_owner": c[5] == "1", "author_name": c[6], "content": c[7]}
+                for row in parts[2].split(";") if row
+                for c in [row.split("~")] if len(c) >= 8 and c[0].isdigit()
+            ]
+            return {"success": True, "questions": questions}
+        return {"success": False, "message": self._map_error(parts, "Không thể tải danh sách câu hỏi.")}
+
+    def get_question(self, question_id: int) -> dict:
+        """Lấy chi tiết nội dung và danh sách đáp án của 1 câu hỏi theo ID (dùng khi mở form Sửa).
+
+        Args:
+            question_id: ID câu hỏi (> 0).
+        Returns:
+            {"success": True, "question": {"question_id", "chapter_id", "question_type", "difficulty", "content", "answers"}}
+            hoặc {"success": False, "message": str}.
+        """
+        if not isinstance(question_id, int) or question_id <= 0:
+            return {"success": False, "message": "Mã câu hỏi không hợp lệ."}
+        parts = self._lobby_send(f"GET_QUESTION|{question_id}").split("|")
+        if len(parts) >= 8 and parts[:2] == ["OK", "QUESTION"]:
+            q_type = parts[4]
+            answers = []
+            for item in parts[7].split(";"):
+                if not item:
+                    continue
+                if q_type == "short_answer":
+                    answers.append({"is_correct": True, "text": item})
+                elif "~" in item:
+                    flag, txt = item.split("~", 1)
+                    answers.append({"is_correct": flag == "1", "text": txt})
+            return {"success": True, "question": {
+                "question_id": int(parts[2]), "chapter_id": int(parts[3]), "question_type": q_type,
+                "difficulty": parts[5], "content": parts[6], "answers": answers,
+            }}
+        return {"success": False, "message": self._map_error(parts, "Không thể tải chi tiết câu hỏi.")}
+
+    def _save_question(self, cmd: str, chapter_id: int, q_type: str, difficulty: str, content: str, answers: list[dict], question_id: int = 0) -> dict:
+        """Hàm dùng chung để kiểm tra dữ liệu và gửi lệnh CREATE_QUESTION hoặc UPDATE_QUESTION.
+
+        Args:
+            cmd:         "CREATE_QUESTION" hoặc "UPDATE_QUESTION".
+            chapter_id:  ID chương chứa câu hỏi.
+            q_type:      Dạng câu hỏi ("single_choice" / "multiple_choice" / "short_answer").
+            difficulty:  Độ khó ("easy" / "medium" / "hard" / "very_hard").
+            content:     Nội dung câu hỏi (sẽ được gom khoảng trắng về 1 dòng).
+            answers:     Danh sách phương án/đáp án từ UI.
+            question_id: ID câu hỏi cần sửa (bằng 0 khi tạo mới).
+        Returns:
+            {"success": True, "question_id": int, "message": str} hoặc {"success": False, "message": str}.
+        """
+        clean = " ".join((content or "").split())
+        if len(clean) < 3 or self._has_q_forbidden(clean):
+            return {"success": False, "message": "Nội dung câu hỏi cần >= 3 ký tự và không chứa |, ;, ~."}
+        ok, payload = self._encode_q_answers(q_type, answers)
+        if not ok:
+            return {"success": False, "message": payload}
+        wire = f"{cmd}|{int(question_id)}|{int(chapter_id)}|{q_type}|{difficulty}|{clean}|{payload}" if question_id else f"{cmd}|{int(chapter_id)}|{q_type}|{difficulty}|{clean}|{payload}"
+        parts = self._lobby_send(wire).split("|")
+        if len(parts) >= 3 and parts[:2] == ["OK", cmd]:
+            return {"success": True, "question_id": int(parts[2]), "message": "Đã lưu câu hỏi thành công."}
+        return {"success": False, "message": self._map_error(parts, "Không thể lưu câu hỏi.")}
+
+    def create_question(self, chapter_id: int, q_type: str, difficulty: str, content: str, answers: list[dict]) -> dict:
+        """Thêm câu hỏi mới (gọi qua _save_question). Trả về dict kết quả kèm question_id mới."""
+        return self._save_question("CREATE_QUESTION", chapter_id, q_type, difficulty, content, answers)
+
+    def update_question(self, question_id: int, chapter_id: int, q_type: str, difficulty: str, content: str, answers: list[dict]) -> dict:
+        """Cập nhật câu hỏi thuộc sở hữu của Giảng viên (gọi qua _save_question)."""
+        return self._save_question("UPDATE_QUESTION", chapter_id, q_type, difficulty, content, answers, question_id=question_id)
+
+    def delete_question(self, question_id: int) -> dict:
+        """Xóa câu hỏi thuộc sở hữu của Giảng viên (Server từ chối nếu câu hỏi đã dùng trong bài thi).
+
+        Args:
+            question_id: ID câu hỏi cần xóa.
+        Returns:
+            {"success": True, "question_id": int, "message": str} hoặc {"success": False, "message": str}.
+        """
+        if not isinstance(question_id, int) or question_id <= 0:
+            return {"success": False, "message": "Mã câu hỏi không hợp lệ."}
+        parts = self._lobby_send(f"DELETE_QUESTION|{question_id}").split("|")
+        if len(parts) >= 3 and parts[:2] == ["OK", "DELETE_QUESTION"]:
+            return {"success": True, "question_id": int(parts[2]), "message": "Đã xóa câu hỏi."}
+        return {"success": False, "message": self._map_error(parts, "Không thể xóa câu hỏi.")}
+
+    # =========================================================================
+    # NHÓM HÀM QUẢN LÝ ĐỀ THI & MỞ CA THI (Giảng viên)
+    # =========================================================================
+
+    def _run_exam_cmd(self, wire: str, ok_code: str, fallback_err: str) -> dict:
+        """Hàm dùng chung gửi các lệnh tạo/cập nhật đề thi hoặc ca thi trả về ID.
+
+        Args:
+            wire:         Bản tin hoàn chỉnh đã ghép trường bằng '|'.
+            ok_code:      Tên lệnh kỳ vọng trong phản hồi 'OK|<ok_code>|<id>'.
+            fallback_err: Thông báo mặc định nếu server trả lỗi không rõ mã.
+        Returns:
+            Dict chứa {"success": True, "id": int, "extra": str} hoặc {"success": False, "message": str}.
+        """
+        parts = self._lobby_send(wire).split("|")
+        if len(parts) >= 3 and parts[:2] == ["OK", ok_code] and parts[2].isdigit():
+            return {"success": True, "id": int(parts[2]), "extra": parts[3] if len(parts) > 3 else ""}
+        return {"success": False, "message": self._map_error(parts, fallback_err)}
+
+    def list_exams(self, course_id: int = 0) -> dict:
+        """Lấy danh sách đề thi thuộc các môn Giảng viên phụ trách.
+
+        Args:
+            course_id: ID môn học cần lọc (0 để lấy tất cả các môn được phân công).
+        Returns:
+            {"success": True, "exams": [dict...]} hoặc {"success": False, "message": str}.
+        """
+        parts = self._lobby_send(f"LIST_EXAMS|{int(course_id)}").split("|")
+        if len(parts) >= 3 and parts[:2] == ["OK", "EXAMS"]:
+            exams = [
+                {"exam_id": int(c[0]), "course_id": int(c[1]), "course_name": c[2], "title": c[3],
+                 "duration_minute": int(c[4]), "question_count": int(c[5]), "status": c[6], "bank_count": int(c[7])}
+                for row in parts[2].split(";") if row
+                for c in [row.split("~")] if len(c) >= 8 and c[0].isdigit()
+            ]
+            return {"success": True, "exams": exams}
+        return {"success": False, "message": self._map_error(parts, "Không thể tải danh sách đề thi.")}
+
+    def create_exam(self, course_id: int, title: str, duration_minute: int, question_count: int, status: str = "published") -> dict:
+        """Tạo đề thi mới trên Server cho môn học Giảng viên phụ trách.
+
+        Args:
+            course_id:       ID môn học (> 0).
+            title:           Tiêu đề đề thi (không chứa |, ;, ~).
+            duration_minute: Thời lượng làm bài tính theo phút (> 0).
+            question_count:  Số lượng câu hỏi (> 0; nếu published phải <= số câu trong ngân hàng).
+            status:          "published" hoặc "draft".
+        Returns:
+            {"success": True, "exam_id": int, "message": str} hoặc {"success": False, "message": str}.
+        """
+        clean = " ".join((title or "").split())
+        if len(clean) < 3 or self._has_q_forbidden(clean):
+            return {"success": False, "message": "Tên đề thi cần >= 3 ký tự và không chứa |, ;, ~."}
+        if int(duration_minute) <= 0 or int(question_count) <= 0:
+            return {"success": False, "message": "Thời lượng và số câu hỏi phải lớn hơn 0."}
+        res = self._run_exam_cmd(f"CREATE_EXAM|{int(course_id)}|{clean}|{int(duration_minute)}|{int(question_count)}|{status}", "CREATE_EXAM", "Không thể tạo đề thi.")
+        if not res["success"]:
+            return res
+        return {"success": True, "exam_id": res["id"], "message": "Đã tạo đề thi thành công."}
+
+    def list_my_sessions(self, room_id: int = 0) -> dict:
+        """Lấy danh sách các ca thi thuộc phòng thi do Giảng viên quản lý.
+
+        Args:
+            room_id: ID phòng thi cần lọc (0 để lấy mọi phòng GV quản lý).
+        Returns:
+            {"success": True, "sessions": [dict...]} hoặc {"success": False, "message": str}.
+        """
+        parts = self._lobby_send(f"LIST_MY_SESSIONS|{int(room_id)}").split("|")
+        if len(parts) >= 3 and parts[:2] == ["OK", "SESSIONS"]:
+            sessions = [
+                {"session_id": int(c[0]), "room_id": int(c[1]), "room_code": c[2], "room_name": c[3],
+                 "exam_id": int(c[4]), "exam_title": c[5], "course_name": c[6], "session_name": c[7],
+                 "start_time": c[8], "end_time": c[9], "status": c[10]}
+                for row in parts[2].split(";") if row
+                for c in [row.split("~")] if len(c) >= 11 and c[0].isdigit()
+            ]
+            return {"success": True, "sessions": sessions}
+        return {"success": False, "message": self._map_error(parts, "Không thể tải danh sách ca thi.")}
+
+    def create_session(self, room_id: int, exam_id: int, session_name: str, start_time: str, end_time: str) -> dict:
+        """Tạo ca thi mới (mặc định trạng thái scheduled) gắn đề thi published vào phòng thi.
+
+        Args:
+            room_id:      ID phòng thi thuộc quyền quản lý của Giảng viên.
+            exam_id:      ID đề thi ở trạng thái published.
+            session_name: Tên ca thi (không chứa |, ;, ~).
+            start_time:   Thời gian bắt đầu ("YYYY-MM-DD HH:MM:SS").
+            end_time:     Thời gian kết thúc ("YYYY-MM-DD HH:MM:SS", sau start_time).
+        Returns:
+            {"success": True, "session_id": int, "message": str} hoặc {"success": False, "message": str}.
+        """
+        clean = " ".join((session_name or "").split())
+        if len(clean) < 2 or self._has_q_forbidden(clean):
+            return {"success": False, "message": "Tên ca thi cần >= 2 ký tự và không chứa |, ;, ~."}
+        res = self._run_exam_cmd(f"CREATE_SESSION|{int(room_id)}|{int(exam_id)}|{clean}|{start_time}|{end_time}", "CREATE_SESSION", "Không thể tạo ca thi.")
+        if not res["success"]:
+            return res
+        return {"success": True, "session_id": res["id"], "message": "Đã tạo ca thi (chờ mở thi)."}
+
+    def update_session_status(self, session_id: int, new_status: str) -> dict:
+        """Đổi trạng thái ca thi (Mở thi -> running, Kết thúc -> completed, hoặc Hủy -> cancelled).
+
+        Args:
+            session_id: ID ca thi thuộc phòng Giảng viên quản lý.
+            new_status: Trạng thái mới ("running", "completed", hoặc "cancelled").
+        Returns:
+            {"success": True, "session_id": int, "status": str, "message": str} hoặc {"success": False, "message": str}.
+        """
+        if not isinstance(session_id, int) or session_id <= 0:
+            return {"success": False, "message": "Mã ca thi không hợp lệ."}
+        res = self._run_exam_cmd(f"UPDATE_SESSION_STATUS|{session_id}|{new_status}", "UPDATE_SESSION_STATUS", "Không thể cập nhật trạng thái ca thi.")
+        if not res["success"]:
+            return res
+        return {"success": True, "session_id": res["id"], "status": res["extra"] or new_status, "message": f"Đã chuyển trạng thái ca thi sang {res['extra'] or new_status}."}
