@@ -1,5 +1,6 @@
+from ui.theme import apply_theme, PRIMARY_BUTTON_STYLE
 import os
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFrame, QScrollArea,
     QTabWidget, QComboBox, QPushButton, QLabel, QTableWidget,
@@ -9,12 +10,13 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 
 from ui.components.room_form import RoomForm
+from ui.components.teacher_rooms import TeacherRooms
 from workers.create_room_worker import CreateRoomWorker
 from workers.stats_worker import LoadRoomsStatsWorker, LoadRoomDetailWorker
 
 
 class TeacherView(QWidget):
-    def __init__(self, network, parent=None):
+    def __init__(self, network, parent=None, auto_load=True):
         super().__init__(parent)
         self.network = network
         self.worker = None
@@ -24,18 +26,13 @@ class TeacherView(QWidget):
 
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setObjectName("teacherView")
-        self.setStyleSheet("QWidget#teacherView { background-color: #f7f9fa; }")
+        apply_theme(self)
 
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(16, 12, 16, 16)
         main_layout.setSpacing(10)
 
         self.tabs = QTabWidget()
-        self.tabs.setStyleSheet("""
-            QTabWidget::pane { border: 1px solid #e2e8f0; border-radius: 8px; background: #f7f9fa; }
-            QTabBar::tab { padding: 8px 18px; font-weight: 600; color: #475569; }
-            QTabBar::tab:selected { color: #0f172a; border-bottom: 2px solid #2563eb; background: #ffffff; }
-        """)
         main_layout.addWidget(self.tabs)
 
         tab_create = QWidget()
@@ -65,11 +62,15 @@ class TeacherView(QWidget):
         self.result_label = self.form.result_label
         self.code_output = self.form.code_output
 
+        self.browser = TeacherRooms(network)
+        self.tabs.addTab(self.browser, "Phòng của tôi")
         self.tabs.addTab(tab_create, "Tạo phòng thi")
 
         self.tab_stats = self._build_stats_tab()
         self.tabs.addTab(self.tab_stats, "Thống kê & Xuất kết quả")
         self.tabs.currentChanged.connect(self._on_tab_changed)
+        if auto_load:
+            QTimer.singleShot(0, self.browser.activate)
 
     def _build_stats_tab(self) -> QWidget:
         page = QWidget()
@@ -92,12 +93,12 @@ class TeacherView(QWidget):
         top_bar.addStretch()
 
         self.btn_export_csv = QPushButton("Xuất CSV (2 bảng)")
-        self.btn_export_csv.setStyleSheet("background-color: #16a34a; color: white; font-weight: 600; padding: 6px 14px; border-radius: 6px;")
+        self.btn_export_csv.setStyleSheet(PRIMARY_BUTTON_STYLE)
         self.btn_export_csv.clicked.connect(self._export_csv)
         top_bar.addWidget(self.btn_export_csv)
 
         self.btn_export_png = QPushButton("Lưu ảnh đồ thị (.png)")
-        self.btn_export_png.setStyleSheet("background-color: #2563eb; color: white; font-weight: 600; padding: 6px 14px; border-radius: 6px;")
+        self.btn_export_png.setStyleSheet(PRIMARY_BUTTON_STYLE)
         self.btn_export_png.clicked.connect(self._export_chart_png)
         top_bar.addWidget(self.btn_export_png)
 
@@ -117,7 +118,6 @@ class TeacherView(QWidget):
             "Ca thi", "Họ tên", "Email", "Số câu đúng", "Điểm", "Vi phạm", "Trạng thái"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.table.setStyleSheet("background: #ffffff; border: 1px solid #e2e8f0;")
         body.addWidget(self.table, 3)
 
         chart_box = QFrame()
@@ -133,7 +133,11 @@ class TeacherView(QWidget):
         return page
 
     def _on_tab_changed(self, index: int):
-        if index == 1 and self.room_combo.count() == 0:
+        if index == 0:
+            self.browser.activate()
+        else:
+            self.browser.deactivate()
+        if index == 2 and self.room_combo.count() == 0:
             self._load_rooms_list()
 
     def _load_rooms_list(self):
@@ -223,7 +227,7 @@ class TeacherView(QWidget):
             else:
                 counts[4] += 1
 
-        bars = ax.bar(bins, counts, color="#3b82f6", width=0.55)
+        bars = ax.bar(bins, counts, color="#1e3c72", width=0.55)
         ax.set_title("Phổ điểm phòng thi", fontsize=11, fontweight="bold")
         ax.set_xlabel("Khoảng điểm", fontsize=9)
         ax.set_ylabel("Số sinh viên", fontsize=9)
@@ -313,8 +317,10 @@ class TeacherView(QWidget):
         self.worker = None
         self.create_button.setEnabled(True)
         self.create_button.setText("Tạo phòng")
+        self.browser.reload_rooms()
 
     def wait_for_request(self):
+        self.browser.wait_for_request()
         if self.worker is not None:
             self.worker.wait()
         if self.rooms_worker is not None:

@@ -3,6 +3,8 @@
 #include <string.h>
 #include "server.h"
 #include "exam_room.h"
+#include "student_rooms.h"
+#include "room_lobby.h"
 #include "logger.h"
 #include "exam_stats.h"
 #include "exam_submit.h"
@@ -81,6 +83,23 @@ void protocolDispatch(ClientSession *client, const char *line, char *resp, size_
         room_handle_create(db_get_connection(),
                            client->is_authenticated ? client->user_id : 0,
                            line, resp, resp_size);
+        return;
+    }
+    /* Các lệnh sinh viên dùng cùng DB và ClientSession của server chính.
+     * Handler kiểm tra lại role/status trong DB; không tin ID do client gửi. */
+    if (!strcmp(cmd, "LIST_ROOMS")) {
+        student_rooms_list(db_get_connection(), client->is_authenticated ? client->user_id : 0,
+                           line, resp, resp_size);
+        return;
+    }
+    if (!strcmp(cmd, "JOIN_ROOM_BY_CODE") || !strcmp(cmd, "JOIN_ROOM")) {
+        student_rooms_join(db_get_connection(), client->is_authenticated ? client->user_id : 0,
+                           line, resp, resp_size);
+        return;
+    }
+    if (!strcmp(cmd, "LIST_TEACHER_ROOMS") || !strcmp(cmd, "GET_ROOM_DETAILS")) {
+        room_lobby_handle(db_get_connection(), client->is_authenticated ? client->user_id : 0,
+                          line, resp, resp_size);
         return;
     }
     // Xử lí đối với các lệnh đã đăng nhập thành công 

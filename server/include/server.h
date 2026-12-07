@@ -65,7 +65,8 @@ typedef struct {
 /* ---- Module CSDL (db.c) ---- */
 int  db_init(const char *db_path);
 void db_close(void);
-/* Mượn kết nối dùng chung; module gọi không được tự sqlite3_close(). */
+/* Dùng khi tích hợp room_handle_create: lấy DB của db_init(), trả NULL nếu
+ * chưa khởi tạo/đã đóng. Caller không được tự sqlite3_close() kết nối này. */
 sqlite3 *db_get_connection(void);
 int  db_user_find_by_email(const char *email, UserRecord *out_user);
 int  db_user_find_by_id(int user_id, UserRecord *out_user);

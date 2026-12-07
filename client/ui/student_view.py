@@ -1,42 +1,190 @@
-# ==============================================================================
-# File: client/ui/student_view.py
-# Mục đích: Giao diện dành cho Sinh viên: Tham gia phòng, Làm bài, Chống gian lận
-#           và Xem điểm cá nhân (Chức năng 9, 10, 11, 12, 14).
-# ==============================================================================
-#
-# LUỒNG PHỐI HỢP:
-#   [Nhập Mã phòng 6 ký tự] -> [Phòng chờ] --(Server báo bắt đầu)--> [Màn hình Làm bài]
-#     |-- Chọn/Sửa đáp án  --> Gửi lệnh lưu tức thì về Server (`exam_session.c`)
-#     |-- Chuyển cửa sổ    --> Bắt sự kiện mất focus, gửi cảnh báo về Server
-#     |-- Bấm Nộp bài / Hết giờ (Server Push) --> Chuyển sang [Màn hình Kết quả]
-#
-# GỢI Ý CÁC THÀNH PHẦN GIAO DIỆN:
-# 1. Màn hình Nhập mã phòng & Phòng chờ (Chức năng 9):
-#    - Ô nhập **Mã phòng thi gồm 6 ký tự** và nút "Tham gia".
-#    - Màn hình phòng chờ hiển thị thông tin kỳ thi, chế độ (Thi thật / Luyện tập)
-#      và tự động mở đề ngay khi nhận được tín hiệu bắt đầu từ Server.
-# 2. Màn hình Làm bài thi & Chỉnh sửa đáp án (Chức năng 10 & 11):
-#    - Đồng hồ đếm ngược thời gian làm bài.
-#    - Khu vực hiển thị câu hỏi (hiển thị RadioButton cho câu chọn 1, CheckBox cho
-#      câu chọn nhiều, hoặc ô nhập chữ/số cho câu điền từ).
-#    - Bảng danh sách số thứ tự câu hỏi (đổi màu các câu đã làm để dễ theo dõi).
-#    - Lưu đáp án tức thì: Mỗi khi sinh viên chọn hoặc đổi đáp án, gửi ngay bản tin
-#      cập nhật về Server để nếu mất mạng vào lại vẫn giữ nguyên bài làm.
-# 3. Kiểm soát Nộp bài & Chống gian lận (Chức năng 10, 12, 14):
-#    - Nút "Nộp bài":
-#      + Ở chế độ **Thi thật**, khóa nút Nộp bài (hoặc cảnh báo chưa đủ thời gian)
-#        cho đến khi thời gian làm bài đã qua tối thiểu **2/3 tổng thời gian**.
-#      + Ở chế độ **Luyện tập**, cho phép bấm nộp bất cứ lúc nào.
-#    - Phát hiện chuyển cửa sổ (Anti-cheat):
-#      + Bắt sự kiện cửa sổ mất tiêu điểm (`QEvent.Type.WindowDeactivate` khi thí sinh
-#        bấm Alt+Tab hoặc click ra ngoài cửa sổ thi).
-#      + Gửi bản tin báo cáo vi phạm về Server và hiển thị cảnh báo số lần vi phạm
-#        (tối đa 3 lần; lần thứ 4 Server sẽ hủy bài 0 điểm và thu bài ngay lập tức).
-# 4. Màn hình Xem kết quả sau khi nộp bài (Chức năng 12):
-#    - Hiển thị tổng điểm đạt được và thời gian hoàn thành.
-#    - Lưu ý phân biệt theo chế độ phòng thi:
-#      + Chế độ **Thi thật**: Chỉ hiển thị tổng điểm, **KHÔNG** hiển thị đáp án đúng/sai
-#        chi tiết của từng câu hỏi.
-#      + Chế độ **Luyện tập**: Hiển thị tổng điểm kèm chi tiết câu nào đúng/sai để ôn tập.
-# ==============================================================================
+from ui.theme import apply_theme
+"""Màn hình sinh viên: xem phòng, nhập mã hoặc tham gia luyện tập công khai.
 
+Luồng: component phát signal -> worker -> TCP -> handler C -> SQLite.
+Tham gia phòng chỉ tạo thành viên room_students, chưa bắt đầu làm bài/kíp thi.
+"""
+from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtWidgets import QWidget, QVBoxLayout, QLabel, QStackedWidget
+from ui.components.join_room_form import JoinRoomForm
+from ui.components.room_list import RoomList
+from ui.components.room_lobby import RoomLobby
+from workers.student_room_worker import StudentRoomWorker
+
+
+class StudentView(QWidget):
+    def __init__(self, network, parent=None, auto_load=True):
+        """Nhận NetworkClient đã đăng nhập; auto_load=False cho trang đang bị ẩn."""
+        super().__init__(parent)
+        self.network = network
+        self.worker = None
+        self.scope = "MY"
+        self.cursor_history = [0]  # Cursor mỗi trang đã đi qua, dùng để quay lại.
+        self.next_cursor = 0
+        self.pending_scope = None
+        self.reload_after_join = False
+        self.notice = ""
+        self.closing = False
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setObjectName("studentView")
+        apply_theme(self)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        self.stack = QStackedWidget()
+        root.addWidget(self.stack)
+        self.list_page = QWidget()
+        self.stack.addWidget(self.list_page)
+        self.lobby = None
+        layout = QVBoxLayout(self.list_page)
+        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setSpacing(12)
+        title = QLabel("PHÒNG THI")
+        title.setStyleSheet("color: #1e3c72; font-size: 24px; font-weight: bold;")
+        layout.addWidget(title)
+        self.join_form = JoinRoomForm()
+        self.join_form.join_requested.connect(self.join_by_code)
+        layout.addWidget(self.join_form)
+        self.room_list = RoomList()
+        self.room_list.scope_changed.connect(self.show_category)
+        self.room_list.refresh_requested.connect(self.reload_rooms)
+        self.room_list.previous_requested.connect(self.previous_page)
+        self.room_list.next_requested.connect(self.next_page)
+        self.room_list.join_requested.connect(self.join_public_room)
+        self.room_list.room_open_requested.connect(self.open_room)
+        layout.addWidget(self.room_list, 1)
+        self.status_label = QLabel("Chọn danh mục hoặc nhập mã để tham gia phòng.")
+        self.status_label.setWordWrap(True)
+        layout.addWidget(self.status_label)
+        if auto_load:
+            QTimer.singleShot(0, self.reload_rooms)  # Chờ UI khởi tạo xong trước khi tải mạng.
+
+    def show_category(self, target):
+        """Nhận scope từ tab hoặc mã MY_EXAMS/PRACTICE từ NavigationBar."""
+        scope = {"MY_EXAMS": "MY", "PRACTICE": "PUBLIC_PRACTICE"}.get(target, target)
+        if scope not in ("MY", "PUBLIC_PRACTICE") or self.closing:
+            return
+        if self.worker is not None:
+            self.pending_scope = scope  # Menu chung vẫn có thể phát sự kiện khi worker đang chạy.
+            return
+        if self.lobby is not None:
+            self.lobby.deactivate()
+        self.stack.setCurrentWidget(self.list_page)
+        self.scope = scope
+        self.cursor_history = [0]
+        self.next_cursor = 0
+        self.room_list.set_scope(scope)
+        self.room_list.set_rooms([])
+        self._load_page([0])
+
+    def reload_rooms(self):
+        """Tải lại trang hiện tại, không làm mất lịch sử phân trang khi thành công."""
+        self._load_page(self.cursor_history.copy())
+
+    def _load_page(self, history):
+        """Chỉ xác nhận cursor mới sau khi server trả thành công, tránh nhảy trang khi lỗi."""
+        if self.worker is not None or self.closing:
+            return
+        self.requested_history = history
+        self._request("list", (self.scope, history[-1]))
+
+    def next_page(self):
+        """Cursor trang sau do server cấp, không tự đoán room_id liên tiếp."""
+        if self.next_cursor:
+            self._load_page(self.cursor_history + [self.next_cursor])
+
+    def previous_page(self):
+        """Quay về cursor trước; không gửi offset có thể thay đổi khi phòng được thêm."""
+        if len(self.cursor_history) > 1:
+            self._load_page(self.cursor_history[:-1])
+
+    def join_by_code(self, code):
+        """Gửi mã đã nhập, giữ nguyên hoa/thường; NetworkClient sẽ kiểm tra 6 ký tự."""
+        self._request("code", (code,))
+
+    def join_public_room(self, room_id):
+        """Gửi ID của dòng được chọn; server quyết định có được tham gia hay không."""
+        self._request("public", (room_id,))
+
+    def _request(self, action, arguments):
+        """Mỗi view chỉ chạy một worker; khóa điều khiển để tránh gửi trùng."""
+        if self.worker is not None or self.closing:
+            return
+        if self.network is None:
+            self._message("Chưa có kết nối tới server.", error=True)
+            return
+        self.action = action
+        self.join_form.set_busy(True)
+        self.room_list.set_busy(True)
+        self._message("Đang tải danh sách…" if action == "list" else "Đang gửi yêu cầu tham gia…")
+        self.worker = StudentRoomWorker(self.network, action, arguments, self)
+        self.worker.completed.connect(self._show_result)
+        self.worker.finished.connect(self._finish_request)
+        self.worker.start()
+
+    def _show_result(self, result):
+        """Cập nhật widget ở luồng UI; sau tham gia thành công sẽ tải lại danh mục MY."""
+        if not result.get("success"):
+            self.notice = ""
+            self._message(result.get("message", "Không xử lý được yêu cầu."), error=True)
+            return
+        if self.action == "list":
+            self.cursor_history = self.requested_history
+            self.next_cursor = result["next_cursor"]
+            self.room_list.set_rooms(result["rooms"], len(self.cursor_history),
+                                     len(self.cursor_history) > 1, bool(self.next_cursor))
+            self._message(self.notice or f"Đã tải {len(result['rooms'])} phòng trên trang này.")
+            self.notice = ""
+        else:
+            self.join_form.code_input.clear()
+            self.notice = "Đã tham gia phòng thành công. Phòng được lưu trong danh sách của bạn."
+            self._message(self.notice)
+            self.reload_after_join = True
+
+    def _finish_request(self):
+        """Giải phóng worker rồi mới khởi tạo yêu cầu tiếp, không đọc socket song song."""
+        self.worker.deleteLater()
+        self.worker = None
+        self.join_form.set_busy(False)
+        self.room_list.set_busy(False)
+        if self.closing:
+            return
+        if self.reload_after_join:
+            self.reload_after_join = False
+            self.pending_scope = None
+            self.show_category("MY")
+        elif self.pending_scope is not None:
+            scope, self.pending_scope = self.pending_scope, None
+            self.show_category(scope)
+
+    def _message(self, text, error=False):
+        """Hiện thông báo đơn giản: đỏ khi lỗi, xanh thương hiệu khi tải/thành công."""
+        self.status_label.setStyleSheet(f"color: {'#b91c1c' if error else '#1e3c72'}; font-size: 13px;")
+        self.status_label.setText(text)
+
+    def open_room(self, room_id):
+        """Mở chi tiết phòng đã tham gia; server xác minh lại membership mỗi lần polling."""
+        if self.worker is not None or self.closing:
+            return
+        if self.lobby is not None:
+            self.lobby.deactivate()
+            self.stack.removeWidget(self.lobby)
+            self.lobby.deleteLater()
+        self.lobby = RoomLobby(self.network, room_id, can_manage=False)
+        self.lobby.back_requested.connect(self.back_to_rooms)
+        self.stack.addWidget(self.lobby)
+        self.stack.setCurrentWidget(self.lobby)
+        self.lobby.activate()
+
+    def back_to_rooms(self):
+        """Ngừng polling của phòng cũ và cập nhật danh sách khi quay lại."""
+        self.lobby.deactivate()
+        self.stack.setCurrentWidget(self.list_page)
+        self.reload_rooms()
+
+    def wait_for_request(self):
+        """Đóng trang an toàn: không hủy QThread hoặc gửi yêu cầu tiếp sau khi đóng."""
+        self.closing = True
+        if self.lobby is not None:
+            self.lobby.deactivate()
+        if self.worker is not None:
+            self.worker.wait()

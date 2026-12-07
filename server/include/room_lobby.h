@@ -1,0 +1,19 @@
+/* Phòng của giảng viên, lịch kíp và phòng chờ dùng DB/phiên đăng nhập chung. */
+#ifndef SOICTEST_ROOM_LOBBY_H
+#define SOICTEST_ROOM_LOBBY_H
+#include <sqlite3.h>
+#include <stddef.h>
+
+/**
+ * @brief Xử lý LIST_TEACHER_ROOMS và GET_ROOM_DETAILS.
+ * @param db Kết nối dùng chung; không đóng ở handler.
+ * @param user_id ID từ ClientSession đã xác thực; 0 nếu chưa đăng nhập.
+ * @param command Một dòng đã bỏ LF/CRLF, kết thúc NUL.
+ * @param reply Bộ đệm phản hồi; dùng BUFFER_SIZE ở dispatcher.
+ * @param capacity Dung lượng reply, tính cả NUL.
+ * @return 0 nếu thành công, -1 nếu lỗi; ghi OK/ERR kết thúc LF vào reply.
+ * Chỉ đọc thông tin phòng/lịch kíp; không thay đổi trạng thái hoặc tạo đề thi.
+ */
+int room_lobby_handle(sqlite3 *db, int user_id, const char *command,
+                      char *reply, size_t capacity);
+#endif

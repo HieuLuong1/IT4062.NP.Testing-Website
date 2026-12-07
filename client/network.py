@@ -2,16 +2,27 @@ import os
 import csv
 import socket
 import hashlib
+import json
+import threading
 
 
 class NetworkClient:
     def __init__(self, host: str = "127.0.0.1", port: int = 9090):
+        """Lưu host/port và tạo trạng thái kết nối ban đầu, chưa mở socket.
+
+        Args: host là địa chỉ server, port mặc định 9090. sock=None là chưa có
+        kết nối; buffer chứa byte phản hồi chưa xử lý hết. Returns: None."""
+        self._request_lock = threading.Lock()  # Một lần gửi/nhận mỗi thời điểm trên socket chung.
         self.host = host
         self.port = port
         self.sock = None
         self._recv_buffer = b""
 
     def connect(self) -> bool:
+        """Mở socket TCP IPv4 tới host/port và đặt timeout 5 giây.
+
+        Returns: True nếu kết nối được, False nếu có lỗi. Socket mới chưa có
+        phiên đăng nhập; ứng dụng phải thực hiện LOGIN trước khi tạo phòng."""
         try:
             self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             self.sock.settimeout(5.0)
@@ -23,6 +34,22 @@ class NetworkClient:
             return False
 
     def send_command(self, raw_cmd: str) -> str:
+        """Gửi một dòng UTF-8 và chờ một dòng phản hồi trên cùng socket.
+
+        Args:
+            raw_cmd: Lệnh chưa có LF, ví dụ CREATE_ROOM|Tên|official|private.
+        Returns:
+            Chuỗi phản hồi không còn LF/CR, hoặc ERR|... nếu kết nối lỗi.
+
+        Bộ đệm giữ byte dư cho lần đọc sau. Hàm đồng bộ nên yêu cầu tạo phòng
+        được gọi trong worker. Chưa phân loại Server Push bất đồng bộ."""
+        # Các worker có thể dùng cùng client; khóa cả cặp gửi/nhận để không lấy
+        # nhầm phản hồi của nhau. Không khóa riêng từng send hoặc recv.
+        with self._request_lock:
+            return self._send_command_locked(raw_cmd)
+
+    def _send_command_locked(self, raw_cmd: str) -> str:
+        """Gửi/nhận một dòng; chỉ gọi khi send_command() đang giữ request lock."""
         if not self.sock:
             if not self.connect():
                 return "ERR|DISCONNECTED"
@@ -32,12 +59,13 @@ class NetworkClient:
             print(f"[Client -> Server] {message.strip()}", flush=True)
             self.sock.sendall(message.encode("utf-8"))
 
-            while b"\n" not in self._recv_buffer:
-                chunk = self.sock.recv(1024)
-                if not chunk:
+            # 2. Nhận dòng phản hồi từ Server
+            while b"\n" not in self._recv_buffer:  # Một lần recv có thể chưa nhận đủ bản tin.
+                chunk = self.sock.recv(1024)  # Nhận tối đa 1024 byte, không bảo đảm đủ một dòng.
+                if not chunk:  # recv trả b"" nghĩa là đầu bên kia đã đóng kết nối.
                     raise ConnectionResetError("Server đã đóng kết nối")
-                self._recv_buffer += chunk
-                if len(self._recv_buffer) > 65536:
+                self._recv_buffer += chunk  # Ghép byte trước; tránh giải mã giữa một ký tự UTF-8.
+                if len(self._recv_buffer) > 65536:  # Chặn phản hồi quá lớn trước khi buffer tăng mãi.
                     raise ValueError("Phản hồi vượt giới hạn 64 KiB")
 
             line, self._recv_buffer = self._recv_buffer.split(b"\n", 1)
@@ -45,7 +73,7 @@ class NetworkClient:
             return line.decode("utf-8").rstrip("\r")
         except socket.timeout:
             self.close()
-            return "ERR|TIMEOUT"
+            return "ERR|TIMEOUT"  # Đã gửi chưa chắc chưa lưu; không tự gửi CREATE_ROOM lại.
         except Exception as e:
             print(f"[Network] Lỗi nhận dữ liệu: {e}")
             self.close()
@@ -200,31 +228,50 @@ class NetworkClient:
         return {"success": False, "message": self._map_error(parts, "Thao tác quản trị thất bại.")}
 
     def close(self):
-        self._recv_buffer = b""
+        """Xóa buffer và đóng socket hiện tại nếu có.
+
+        Đây là đóng kết nối cục bộ, không gửi lệnh LOGOUT. Dữ liệu phiên cũ
+        không được giữ cho kết nối sau. Returns: None."""
+        self._recv_buffer = b""  # Xóa dữ liệu phiên cũ để không lẫn vào kết nối tiếp theo.
         if self.sock:
             try:
                 self.sock.close()
             except Exception:
-                pass
+                pass  # Đóng socket theo cách best-effort; vẫn xóa tham chiếu ở dòng sau.
             self.sock = None
-
     def create_room(self, name: str, room_type: str, visibility: str) -> dict:
-        name = name.strip()
-        if (not name or len(name.encode("utf-8")) > 200
+        """Kiểm tra dữ liệu, gửi CREATE_ROOM và chuyển phản hồi thành dictionary.
+
+        Args:
+            name: Tên phòng; sau strip phải có 1–200 byte UTF-8.
+            room_type: official (thi thật) hoặc practice (luyện tập).
+            visibility: public (công khai) hoặc private (riêng tư).
+        Returns:
+            {success: True, room_id: int, room_code: str} khi thành công;
+            {success: False, message: str} khi dữ liệu, kết nối hoặc server lỗi.
+
+        Không gửi ID giáo viên: server lấy từ ClientSession. Không tự kết nối
+        lại hay retry vì socket mới chưa đăng nhập và lần gửi trước có thể đã lưu."""
+        name = name.strip()  # Bỏ khoảng trắng hai đầu trước khi kiểm tra và gửi.
+        if (not name or len(name.encode("utf-8")) > 200  # Giới hạn theo BYTE giống buffer C, không theo số chữ.
                 or "|" in name or any(ord(c) < 32 or ord(c) == 127 for c in name)):
             return {"success": False, "message": "Tên phòng phải có 1–200 byte UTF-8, không chứa | hoặc ký tự điều khiển."}
+        # Enum phải giống CHECK trong schema.sql; nhãn tiếng Việt chỉ nằm ở giao diện.
         if room_type not in ("official", "practice") or visibility not in ("public", "private"):
             return {"success": False, "message": "Chế độ hoặc quyền hiển thị không hợp lệ."}
 
         if not self.sock:
             return {"success": False, "message": "Kết nối đã đóng. Vui lòng đăng nhập lại."}
-        response = self.send_command(f"CREATE_ROOM|{name}|{room_type}|{visibility}")
-        parts = response.split("|")
-        if (len(parts) == 4 and parts[:2] == ["OK", "CREATE_ROOM"]
+        response = self.send_command(f"CREATE_ROOM|{name}|{room_type}|{visibility}")  # Không gửi ID giáo viên.
+        parts = response.split("|")  # Mong đợi [OK, CREATE_ROOM, ID, mã]; ERR được xử lý phía dưới.
+        if (len(parts) == 4 and parts[:2] == ["OK", "CREATE_ROOM"]  # Chỉ chấp nhận đúng phản hồi tạo phòng.
+                # Kiểm tra ID trước int(): tránh lỗi chuyển số từ phản hồi sai định dạng.
                 and parts[2].isascii() and parts[2].isdigit() and int(parts[2]) > 0
+                # ASCII + isalnum giới hạn mã vào chữ/số, không nhận chữ Unicode ngoài hợp đồng.
                 and len(parts[3]) == 6 and parts[3].isascii() and parts[3].isalnum()):
             return {"success": True, "room_id": int(parts[2]), "room_code": parts[3]}
 
+        # Client tự diễn giải mã lỗi để UI không phải biết chi tiết giao thức.
         messages = {
             "UNAUTHENTICATED": "Vui lòng đăng nhập trước khi tạo phòng.",
             "FORBIDDEN": "Chỉ giảng viên đã được duyệt mới được tạo phòng.",
@@ -239,6 +286,93 @@ class NetworkClient:
         }
         code = parts[1] if len(parts) > 1 and parts[0] == "ERR" else ""
         return {"success": False, "message": messages.get(code, "Không nhận được phản hồi tạo phòng hợp lệ.")}
+
+    def _student_room_error(self, response: str) -> dict:
+        """Đổi mã lỗi của các lệnh danh sách/tham gia thành thông báo giao diện."""
+        messages = {
+            "UNKNOWN_COMMAND": "Server đang chạy chưa hỗ trợ lệnh này. Hãy build và khởi động lại server.",
+            "UNAUTHENTICATED": "Vui lòng đăng nhập lại.",
+            "UNAUTHORISED": "Vui lòng đăng nhập lại.",
+            "FORBIDDEN": "Tài khoản không có quyền thực hiện thao tác này.",
+            "INVALID_REQUEST": "Yêu cầu phòng thi không hợp lệ.",
+            "INVALID_ROOM_CODE": "Mã phòng phải gồm đúng 6 ký tự chữ và số.",
+            "ROOM_NOT_FOUND": "Không tìm thấy phòng thi.",
+            "ROOM_NOT_JOINED": "Bạn cần tham gia phòng trước khi vào phòng chờ.",
+            "ROOM_BANNED": "Bạn đã bị cấm tham gia phòng này.",
+            "ROOM_PRIVATE": "Phòng luyện tập riêng tư cần được giáo viên thêm trước.",
+            "ROOM_NOT_PUBLIC": "Chỉ được tham gia bằng nút bấm với phòng luyện tập công khai.",
+            "DATABASE_ERROR": "Server không thể xử lý dữ liệu phòng.",
+            "RESPONSE_TOO_LARGE": "Dữ liệu phòng quá lớn để tải. Vui lòng báo người quản lý.",
+            "TIMEOUT": "Chưa nhận được kết quả. Hãy tải lại danh sách để kiểm tra trước khi thử tiếp.",
+            "DISCONNECTED": "Không thể kết nối server. Vui lòng đăng nhập lại.",
+        }
+        parts = response.split("|", 2)
+        code = parts[1] if len(parts) > 1 and parts[0] == "ERR" else "INVALID_RESPONSE"
+        return {"success": False, "message": messages.get(code, "Phản hồi phòng thi không hợp lệ.")}
+
+    def list_rooms(self, scope: str = "MY", cursor: int = 0) -> dict:
+        """Lấy tối đa 20 phòng sau cursor; trả rooms và next_cursor (0 nếu hết).
+
+        MY: phòng đã active. PUBLIC_PRACTICE: luyện tập công khai, không banned.
+        Danh sách dùng JSON một dòng để tên có dấu nháy/| không phá định dạng.
+        """
+        if scope not in ("MY", "PUBLIC_PRACTICE") or type(cursor) is not int or not 0 <= cursor <= 2**63 - 1:
+            return self._student_room_error("ERR|INVALID_REQUEST")
+        if not self.sock:
+            return self._student_room_error("ERR|UNAUTHENTICATED")
+        response = self.send_command(f"LIST_ROOMS|{scope}|{cursor}")
+        parts = response.split("|", 3)  # JSON có thể chứa |, nên chỉ tách ba dấu đầu.
+        try:
+            if len(parts) != 4 or parts[:2] != ["OK", "LIST_ROOMS"]:
+                return self._student_room_error(response)
+            if not parts[2].isascii() or not parts[2].isdigit():
+                raise ValueError("Cursor không hợp lệ")
+            next_cursor = int(parts[2])
+            rooms = json.loads(parts[3])
+            if not isinstance(rooms, list) or len(rooms) > 20:
+                raise ValueError("Danh sách không hợp lệ")
+            last_id = cursor
+            for room in rooms:
+                # Kiểm tra hợp đồng trước khi UI truy cập các khóa của một phòng.
+                if (not isinstance(room, dict) or type(room.get("room_id")) is not int
+                        or not last_id < room["room_id"] <= 2**63 - 1
+                        or not isinstance(room.get("room_name"), str)
+                        or not isinstance(room.get("teacher_name"), str)
+                        or room.get("type") not in ("official", "practice")
+                        or room.get("visibility") not in ("public", "private")
+                        or type(room.get("joined")) is not int or room["joined"] not in (0, 1)):
+                    raise ValueError("Thông tin phòng không hợp lệ")
+                last_id = room["room_id"]
+            if next_cursor and (not rooms or next_cursor != last_id):
+                raise ValueError("Cursor không trỏ đến cuối trang")
+            return {"success": True, "rooms": rooms, "next_cursor": next_cursor}
+        except (ValueError, TypeError):
+            return self._student_room_error("ERR|INVALID_RESPONSE")
+
+    def join_room_by_code(self, code: str) -> dict:
+        """Tham gia bằng mã phân biệt hoa/thường; ID sinh viên do server xác định."""
+        code = code.strip()
+        if len(code) != 6 or not code.isascii() or not code.isalnum():
+            return self._student_room_error("ERR|INVALID_ROOM_CODE")
+        return self._join_room_command(f"JOIN_ROOM_BY_CODE|{code}")
+
+    def join_public_room(self, room_id: int) -> dict:
+        """Tham gia theo ID; server kiểm tra lại phòng luyện tập/công khai."""
+        if type(room_id) is not int or not 0 < room_id <= 2**63 - 1:
+            return self._student_room_error("ERR|INVALID_REQUEST")
+        return self._join_room_command(f"JOIN_ROOM|{room_id}")
+
+    def _join_room_command(self, command: str) -> dict:
+        """Gửi một yêu cầu tham gia và đọc ID phòng; không tự retry khi timeout."""
+        if not self.sock:
+            return self._student_room_error("ERR|UNAUTHENTICATED")
+        response = self.send_command(command)
+        parts = response.split("|")
+        if (len(parts) == 3 and parts[:2] == ["OK", "JOIN_ROOM"]
+                and parts[2].isascii() and parts[2].isdigit()
+                and 0 < int(parts[2]) <= 2**63 - 1):
+            return {"success": True, "room_id": int(parts[2])}
+        return self._student_room_error(response)
 
     def list_result_rooms(self) -> dict:
         if not self.sock:
@@ -348,3 +482,74 @@ class NetworkClient:
                     rec["status"],
                     rec["submit_at"],
                 ])
+
+    def _lobby_send(self, command):
+        """Gửi lệnh phòng/kíp trên phiên thật; không tự mở socket mới chưa login."""
+        if not self.sock:
+            return "ERR|UNAUTHENTICATED"
+        return self.send_command(command)
+
+    def list_teacher_rooms(self, cursor=0):
+        """Lấy một trang phòng do giảng viên quản lý, có mã để chia sẻ cho sinh viên."""
+        if type(cursor) is not int or not 0 <= cursor <= 2**63 - 1:
+            return self._student_room_error("ERR|INVALID_REQUEST")
+        response = self._lobby_send(f"LIST_TEACHER_ROOMS|{cursor}")
+        parts = response.split("|", 3)
+        try:
+            if len(parts) != 4 or parts[:2] != ["OK", "LIST_TEACHER_ROOMS"]:
+                return self._student_room_error(response)
+            if not parts[2].isascii() or not parts[2].isdigit():
+                raise ValueError("Cursor sai")
+            next_cursor = int(parts[2])
+            rooms = json.loads(parts[3])
+            if not isinstance(rooms, list) or len(rooms) > 20:
+                raise ValueError("Danh sách sai")
+            last_id = cursor
+            for room in rooms:
+                if (not isinstance(room, dict) or type(room.get("room_id")) is not int
+                        or not last_id < room["room_id"] <= 2**63 - 1
+                        or not isinstance(room.get("room_name"), str)
+                        or not isinstance(room.get("room_code"), str)
+                        or len(room["room_code"]) != 6 or not room["room_code"].isascii()
+                        or not room["room_code"].isalnum()
+                        or room.get("type") not in ("official", "practice")
+                        or room.get("visibility") not in ("public", "private")
+                        or type(room.get("session_count")) is not int or room["session_count"] < 0):
+                    raise ValueError("Thông tin phòng sai")
+                last_id = room["room_id"]
+            if next_cursor and (not rooms or next_cursor != last_id):
+                raise ValueError("Cursor sai")
+            return {"success": True, "rooms": rooms, "next_cursor": next_cursor}
+        except (ValueError, TypeError):
+            return self._student_room_error("ERR|INVALID_RESPONSE")
+
+    def get_room_details(self, room_id):
+        """Đọc thông tin phòng, các kíp và giờ server. Chỉ đọc lịch và trạng thái từ module phụ trách kíp thi."""
+        if type(room_id) is not int or not 0 < room_id <= 2**63 - 1:
+            return self._student_room_error("ERR|INVALID_REQUEST")
+        response = self._lobby_send(f"GET_ROOM_DETAILS|{room_id}")
+        parts = response.split("|", 2)
+        try:
+            if len(parts) != 3 or parts[:2] != ["OK", "GET_ROOM_DETAILS"]:
+                return self._student_room_error(response)
+            details = json.loads(parts[2])
+            if (not isinstance(details, dict) or details.get("room_id") != room_id
+                    or type(details.get("can_manage")) is not int or details["can_manage"] not in (0, 1)
+                    or type(details.get("member_count")) is not int or details["member_count"] < 0
+                    or details.get("type") not in ("official", "practice")
+                    or details.get("visibility") not in ("public", "private")
+                    or not all(isinstance(details.get(key), str) for key in ("room_name", "teacher_name", "server_time"))
+                    or not isinstance(details.get("sessions"), list)):
+                raise ValueError("Chi tiết phòng sai")
+            for session in details["sessions"]:
+                if (not isinstance(session, dict) or type(session.get("session_id")) is not int
+                        or session["session_id"] <= 0
+                        or not all(isinstance(session.get(key), str) for key in
+                                   ("session_name", "course_name", "exam_title", "start_time", "end_time"))
+                        or session.get("status") not in ("scheduled", "running", "completed", "cancelled")
+                        or type(session.get("duration_minute")) is not int or session["duration_minute"] <= 0
+                        or type(session.get("question_count")) is not int):
+                    raise ValueError("Kíp sai")
+            return {"success": True, "details": details}
+        except (ValueError, TypeError):
+            return self._student_room_error("ERR|INVALID_RESPONSE")

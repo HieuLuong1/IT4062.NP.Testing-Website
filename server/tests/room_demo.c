@@ -17,7 +17,7 @@ int main(int argc, char *argv[]) {
         fprintf(stderr, "Usage: %s <test_database> <CREATE_ROOM_command>\n", argv[0]);
         return 1;
     }
-    sqlite3 *db = NULL;
+    sqlite3 *db = NULL; /* Chỉ mở DB do launcher demo chuẩn bị, không phải DB chính. */
     /* Không CREATE: tránh vô tình tạo DB mới nếu launcher truyền sai đường dẫn. */
     if (sqlite3_open_v2(argv[1], &db, SQLITE_OPEN_READWRITE, NULL) != SQLITE_OK) {
         fprintf(stderr, "Cannot open test database\n");
@@ -25,6 +25,7 @@ int main(int argc, char *argv[]) {
         return 1;
     }
     sqlite3_busy_timeout(db, 2000); /* Chờ tối đa 2 giây nếu DB test đang bị khóa. */
+    /* Mỗi kết nối SQLite phải bật foreign_keys riêng, không kế thừa từ Python. */
     if (sqlite3_exec(db, "PRAGMA foreign_keys = ON", NULL, NULL, NULL) != SQLITE_OK) {
         sqlite3_close(db);
         return 1;
@@ -32,6 +33,6 @@ int main(int argc, char *argv[]) {
     char reply[ROOM_REPLY_SIZE];
     room_handle_create(db, 1, argv[2], reply, sizeof(reply)); /* ID 1 chỉ là giáo viên mẫu trong DB tạm. */
     fputs(reply, stdout); /* Python nhận phản hồi qua stdout, thay cho đường truyền TCP. */
-    sqlite3_close(db);
+    sqlite3_close(db); /* Kết nối này do chương trình demo mở nên chương trình demo tự đóng. */
     return 0;
 }
