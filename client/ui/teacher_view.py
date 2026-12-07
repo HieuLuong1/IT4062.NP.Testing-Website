@@ -114,8 +114,7 @@ class TeacherView(QWidget):
 
         self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels([
-            "Ca thi", "Họ tên", "Email", "Số câu đúng", "Điểm", "Vi phạm", "Trạng thái"
-        ])
+            "Ca thi", "Họ tên", "Email", "Số câu đúng", "Điểm", "Vi phạm", "Trạng thái"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setStyleSheet("background: #ffffff; border: 1px solid #e2e8f0;")
