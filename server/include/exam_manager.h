@@ -99,4 +99,63 @@ void manager_handle_update_question(sqlite3 *db, ClientSession *client, const ch
  */
 void manager_handle_delete_question(sqlite3 *db, ClientSession *client, const char *question_id_str, char *resp, size_t resp_size);
 
+/**
+ * @brief Lấy danh sách đề thi của các môn mà giáo viên phụ trách.
+ * @param db Kết nối cơ sở dữ liệu SQLite.
+ * @param client Phiên kết nối của giáo viên đang đăng nhập.
+ * @param course_id_str ID môn học cần lọc ("0" để lấy tất cả môn được phân công).
+ * @param resp Bộ đệm chứa chuỗi phản hồi trả về client (`OK|EXAMS|...`).
+ * @param resp_size Kích thước tối đa của bộ đệm `resp`.
+ */
+void manager_handle_list_exams(sqlite3 *db, ClientSession *client, const char *course_id_str, char *resp, size_t resp_size);
+
+/**
+ * @brief Tạo một đề thi mới gắn với môn học giáo viên phụ trách.
+ * @param db Kết nối cơ sở dữ liệu SQLite.
+ * @param client Phiên kết nối của giáo viên tạo đề.
+ * @param course_id_str ID môn học của đề thi.
+ * @param title Tiêu đề đề thi.
+ * @param duration_str Thời lượng làm bài tính theo phút (> 0).
+ * @param q_count_str Số lượng câu hỏi của đề thi (> 0).
+ * @param status Trạng thái khởi tạo (`draft` hoặc `published`).
+ * @param resp Bộ đệm chứa chuỗi phản hồi (`OK|CREATE_EXAM|<exam_id>`).
+ * @param resp_size Kích thước tối đa của bộ đệm `resp`.
+ */
+void manager_handle_create_exam(sqlite3 *db, ClientSession *client, const char *course_id_str, const char *title, const char *duration_str, const char *q_count_str, const char *status, char *resp, size_t resp_size);
+
+/**
+ * @brief Lấy danh sách các ca thi thuộc phòng thi do giáo viên quản lý.
+ * @param db Kết nối cơ sở dữ liệu SQLite.
+ * @param client Phiên kết nối của giáo viên đang đăng nhập.
+ * @param room_id_str ID phòng thi cần lọc ("0" để lấy toàn bộ phòng do giáo viên quản lý).
+ * @param resp Bộ đệm chứa chuỗi phản hồi (`OK|SESSIONS|...`).
+ * @param resp_size Kích thước tối đa của bộ đệm `resp`.
+ */
+void manager_handle_list_sessions(sqlite3 *db, ClientSession *client, const char *room_id_str, char *resp, size_t resp_size);
+
+/**
+ * @brief Tạo mới một ca thi (mặc định trạng thái `scheduled`) trong phòng thi.
+ * @param db Kết nối cơ sở dữ liệu SQLite.
+ * @param client Phiên kết nối của giáo viên quản lý phòng thi.
+ * @param room_id_str ID phòng thi tổ chức ca thi.
+ * @param exam_id_str ID đề thi (phải ở trạng thái `published`).
+ * @param session_name Tên ca thi hiển thị cho giáo viên và sinh viên.
+ * @param start_time Thời gian bắt đầu (`YYYY-MM-DD HH:MM:SS`).
+ * @param end_time Thời gian kết thúc (`YYYY-MM-DD HH:MM:SS`, lớn hơn `start_time`).
+ * @param resp Bộ đệm chứa chuỗi phản hồi (`OK|CREATE_SESSION|<session_id>`).
+ * @param resp_size Kích thước tối đa của bộ đệm `resp`.
+ */
+void manager_handle_create_session(sqlite3 *db, ClientSession *client, const char *room_id_str, const char *exam_id_str, const char *session_name, const char *start_time, const char *end_time, char *resp, size_t resp_size);
+
+/**
+ * @brief Cập nhật trạng thái ca thi (ví dụ mở ca `running`, kết thúc `completed`, hoặc hủy `cancelled`).
+ * @param db Kết nối cơ sở dữ liệu SQLite.
+ * @param client Phiên kết nối của giáo viên quản lý phòng thi chứa ca thi.
+ * @param session_id_str ID ca thi cần đổi trạng thái.
+ * @param new_status Trạng thái đích (`running`, `completed`, hoặc `cancelled`).
+ * @param resp Bộ đệm chứa chuỗi phản hồi (`OK|UPDATE_SESSION_STATUS|<session_id>|<new_status>`).
+ * @param resp_size Kích thước tối đa của bộ đệm `resp`.
+ */
+void manager_handle_update_session_status(sqlite3 *db, ClientSession *client, const char *session_id_str, const char *new_status, char *resp, size_t resp_size);
+
 #endif /* SOICTEST_EXAM_MANAGER_H */
