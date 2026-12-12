@@ -61,3 +61,14 @@ trạng thái disabled, bảng, tab, combobox và scrollbar trên cả light/dar
 StyledLineEdit và PrimaryButton dùng các stylesheet chung từ theme.
 Khi thêm trang mới, gọi apply_theme cho trang; tránh tự sao chép stylesheet bảng/nút.
 Chỉ giữ style riêng cho trạng thái nghiệp vụ (thành công/cảnh báo/lỗi), tiêu đề và thanh thương hiệu.
+
+## Sinh viên vào ca, xem câu hỏi
+
+- Phòng chờ có nút Vào thi ca đã chọn phía trên bảng, hỗ trợ nhấp đúp vào ca.
+- Chỉ sinh viên active được vào ca running trong khung giờ thi; server kiểm tra lại.
+- RoomLobbyWorker gọi NetworkClient.start_attempt() để tạo/khôi phục lượt thi.
+- components/session_questions.py hiển thị câu và lựa chọn, không lộ đáp án đúng.
+- Tự lưu đáp án sau 500 ms, khôi phục khi vào lại; bảng số câu trắng/xanh theo nội dung đã trả lời.
+- Nộp bài chờ lưu hết rồi gọi SUBMIT_EXAM của module chấm bài hiện có; nộp xong khóa chỉnh sửa.
+- Tạm dừng polling khi xem câu hỏi và tiếp tục khi quay lại.
+- Hiện chọn câu theo môn của đề và question_count, chưa có bộ câu riêng theo exam_id.

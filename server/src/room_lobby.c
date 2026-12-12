@@ -172,11 +172,21 @@ static int room_details(sqlite3 *db, int user_id, const char *role, sqlite3_int6
     return json_reply(stmt, "GET_ROOM_DETAILS", reply, capacity);
 }
 
+/**
+ * @brief Phân loại lệnh danh sách phòng giáo viên hoặc chi tiết phòng chờ.
+ * @param db Kết nối SQLite đang mở.
+ * @param user_id ID lấy từ phiên đăng nhập để kiểm tra quyền tại server.
+ * @param command Một lệnh đã bỏ LF: LIST_TEACHER_ROOMS|cursor hoặc GET_ROOM_DETAILS|room_id.
+ * @param reply Bộ đệm nhận phản hồi OK/ERR, chưa gửi ra socket tại đây.
+ * @param capacity Dung lượng reply, bao gồm chỗ cho NUL.
+ * @return 0 nếu thành công; -1 nếu lỗi và mã lỗi được ghi vào reply.
+ */
 int room_lobby_handle(sqlite3 *db, int user_id, const char *command,
                       char *reply, size_t capacity) {
     if (!reply || capacity < 128 || !db || !command) return error_reply(reply, capacity, "INVALID_REQUEST");
     char role[16];
     if (get_role(db, user_id, role, reply, capacity) < 0) return -1;
+    /* fields_split thay dấu | bằng NUL nên phải tách trên bản sao của command. */
     char copy[1024];
     if (strlen(command) >= sizeof(copy)) return error_reply(reply, capacity, "INVALID_REQUEST");
     strcpy(copy, command);

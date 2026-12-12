@@ -186,3 +186,51 @@ Quản lý câu hỏi, ngân hàng đề và vòng đời kíp thuộc module c�
 Không tạo attempts hoặc nhận đề/làm bài trong luồng phòng chờ.
 
 Lỗi thêm: ROOM_NOT_JOINED; phản hồi lỗi dùng ERR|CODE và kết thúc LF.
+
+## 6. Sinh viên vào ca và xem câu hỏi
+
+```text
+START_ATTEMPT|session_id
+OK|START_ATTEMPT|JSON_OBJECT
+```
+
+Server lấy student_id từ phiên TCP, kiểm tra sinh viên approved, membership active,
+đề published, ca running và giờ mở <= giờ server < giờ đóng. Không nhận student_id
+hoặc exam_id do client chọn thay ca. Lượt đã nộp/hủy/hết thời lượng bị từ chối.
+
+Lần đầu tạo attempts và chọn exams.question_count câu cùng môn của đề vào
+attempt_questions trong một transaction; thiếu câu hoặc phản hồi quá lớn thì rollback.
+Schema hiện chưa có exam_questions nên đây là chọn từ ngân hàng môn học, không phải
+bộ câu cố định riêng từng đề. Vào lại trả cùng ID câu và giờ bắt đầu, không bốc lại.
+Các bảng hiện giữ ID câu, chưa snapshot nội dung/lựa chọn bất biến.
+
+JSON gồm attempt_id, session_id, session_name, exam_title, server_time, deadline,
+questions. Mỗi câu có attempt_question_id, question_id, content, question_type,
+options (option_id, content) và saved_answer (option_ids, text) của chính sinh viên.
+Không trả is_correct hoặc đáp án đúng short_answer.
+Deadline là thời điểm sớm hơn giữa giờ đóng ca và giờ bắt đầu lượt + thời lượng đề.
+
+Client cho sinh viên chọn ca, bấm Vào thi hoặc nhấp đúp. Nút chỉ bật khi ca running
+và đang trong khung giờ server trả. Khi xem câu hỏi tạm dừng polling; quay lại phòng
+chờ thì tải lại trạng thái. Đáp án được lưu qua SAVE_ANSWER trước khi nộp bài.
+
+## 7. Lưu đáp án và nộp bài
+
+```text
+SAVE_ANSWER|attempt_question_id|{"option_ids":[1,2]}
+SAVE_ANSWER|attempt_question_id|{"text":"nội dung trả lời"}
+OK|SAVE_ANSWER|attempt_question_id
+SUBMIT_EXAM|attempt_id
+OK|SUBMIT_RESULT|score|correct_count|question_count
+```
+
+Một lựa chọn nhận tối đa một option_id; nhiều lựa chọn nhận một mảng ID không trùng.
+Mảng rỗng hoặc text rỗng xóa câu trả lời trước. Text tối đa 500 byte UTF-8.
+JSON được escape trước khi gửi để LF trong nội dung không phá khung bản tin TCP.
+Server xác minh chủ lượt thi, tài khoản approved, thành viên active, ca running và
+còn thời gian; sai quyền/thời gian trả ERR|ANSWER_NOT_ALLOWED. Option phải thuộc câu.
+Mỗi lần lưu thay thế nguyên câu trong transaction; lưu lại cùng payload không tạo trùng.
+Bảng answers cho phép nhiều dòng mỗi attempt_question_id để bộ chấm nhiều lựa chọn
+hiện có đọc được. Server tự chuyển bảng cũ khi khởi động, giữ dữ liệu đã lưu.
+Client gộp chỉnh sửa trong 500 ms, gửi tuần tự, giữ bản mới nếu sửa trong lúc gửi.
+Nộp bài phải chờ lưu hết; lỗi lưu thì chưa gửi SUBMIT_EXAM. Sau nộp khóa chỉnh sửa.

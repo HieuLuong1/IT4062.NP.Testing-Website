@@ -2,9 +2,21 @@
 Ca thi,Họ tên,Email,Câu 1,Câu 2,Câu 3
 Ca thi 08h00 - 08h30,Trần Văn An,sv.an20230001@sis.hust.edu.vn,B,No answer,SO_REUSEADDR
 Ca thi 08h00 - 08h30,Lê Thị Bình,sv.binh20230002@sis.hust.edu.vn,Not yet,Not yet,Not yet
+Ca thi test,Trần Văn An,sv.an20230001@sis.hust.edu.vn,Not yet,Not yet,Not yet
+Ca thi test 2,Trần Văn An,sv.an20230001@sis.hust.edu.vn,No answer,No answer,
+Ca thi test,Lê Thị Bình,sv.binh20230002@sis.hust.edu.vn,Not yet,Not yet,Not yet
+Ca thi test 2,Lê Thị Bình,sv.binh20230002@sis.hust.edu.vn,Not yet,Not yet,
+Ca test đủ 3 câu hỏi 3 dạng,Trần Văn An,sv.an20230001@sis.hust.edu.vn,dont know,"A, D",
+Ca test đủ 3 câu hỏi 3 dạng,Lê Thị Bình,sv.binh20230002@sis.hust.edu.vn,Not yet,Not yet,
 
 
 BẢNG 2: THỐNG KÊ ĐIỂM VÀ VI PHẠM
 Ca thi,Họ tên,Email,Số câu đúng,Tổng số câu,Điểm,Số lần vi phạm,Trạng thái,Thời gian nộp
 Ca thi 08h00 - 08h30,Trần Văn An,sv.an20230001@sis.hust.edu.vn,2,3,0.00,1,in_progress,no
 Ca thi 08h00 - 08h30,Lê Thị Bình,sv.binh20230002@sis.hust.edu.vn,0,3,0.00,0,absent,no
+Ca thi test,Trần Văn An,sv.an20230001@sis.hust.edu.vn,0,3,0.00,0,absent,no
+Ca thi test 2,Trần Văn An,sv.an20230001@sis.hust.edu.vn,0,2,0.00,0,in_progress,no
+Ca thi test,Lê Thị Bình,sv.binh20230002@sis.hust.edu.vn,0,3,0.00,0,absent,no
+Ca thi test 2,Lê Thị Bình,sv.binh20230002@sis.hust.edu.vn,0,2,0.00,0,absent,no
+Ca test đủ 3 câu hỏi 3 dạng,Trần Văn An,sv.an20230001@sis.hust.edu.vn,0,2,0.00,0,submitted,2026-12-12 19:01:05
+Ca test đủ 3 câu hỏi 3 dạng,Lê Thị Bình,sv.binh20230002@sis.hust.edu.vn,0,2,0.00,0,absent,no
