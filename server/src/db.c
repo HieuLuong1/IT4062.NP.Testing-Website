@@ -22,6 +22,7 @@
 #include <sys/stat.h>
 #include <sqlite3.h>
 #include "../include/server.h"
+#include "exam_answers.h"
 
 static sqlite3 *g_db = NULL;
 
@@ -122,6 +123,13 @@ int db_init(const char *db_path) {
         }
     }
 
+    /* Đồng bộ bảng đáp án cũ trước khi nhận kết nối của sinh viên. */
+    if (exam_answers_migrate(g_db) < 0) {
+        fprintf(stderr, "[DB Error] Không thể cập nhật bảng answers: %s\n", sqlite3_errmsg(g_db));
+        sqlite3_close(g_db);
+        g_db = NULL;
+        return -1;
+    }
     printf("[DB] Kết nối SQLite3 sẵn sàng: %s\n", db_path);
     return 0;
 }

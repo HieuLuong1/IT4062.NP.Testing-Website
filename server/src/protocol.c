@@ -3,6 +3,8 @@
 #include <string.h>
 #include "server.h"
 #include "exam_room.h"
+#include "exam_session.h"
+#include "exam_answers.h"
 #include "exam_manager.h"
 #include "student_rooms.h"
 #include "room_lobby.h"
@@ -101,6 +103,17 @@ void protocolDispatch(ClientSession *client, const char *line, char *resp, size_
     if (!strcmp(cmd, "LIST_TEACHER_ROOMS") || !strcmp(cmd, "GET_ROOM_DETAILS")) {
         room_lobby_handle(db_get_connection(), client->is_authenticated ? client->user_id : 0,
                           line, resp, resp_size);
+        return;
+    }
+    if (!strcmp(cmd, "SAVE_ANSWER")) {
+        /* Truyền nguyên line để dấu | trong chuỗi JSON không bị cắt trường. */
+        exam_answers_save(db_get_connection(), client->is_authenticated ? client->user_id : 0,
+                          line, resp, resp_size);
+        return;
+    }
+    if (!strcmp(cmd, "START_ATTEMPT")) {
+        exam_session_start(db_get_connection(), client->is_authenticated ? client->user_id : 0,
+                           line, resp, resp_size);
         return;
     }
     // Xử lí đối với các lệnh đã đăng nhập thành công 

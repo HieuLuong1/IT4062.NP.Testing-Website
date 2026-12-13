@@ -187,6 +187,8 @@ class QuestionBankPanel(QWidget):
         """
         super().__init__(parent)
         self.network, self.worker, self.chapters, self.questions = network, None, [], []
+        self._reload_after_request = False
+        self.closing = False
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 14, 16, 16)
         root.setSpacing(10)
@@ -259,7 +261,7 @@ class QuestionBankPanel(QWidget):
 
     def reload_questions(self):
         """Đọc giá trị bộ lọc hiện tại trên UI và gửi lệnh LIST_QUESTIONS qua worker nền."""
-        if self.network is None:
+        if self.network is None or self.closing:
             return
         self.lbl_status.setText("Đang tải danh sách câu hỏi...")
         self._run_worker(self.network.list_questions, self.cb_course.currentData() or 0, self.cb_type.currentData() or "all",
@@ -283,6 +285,12 @@ class QuestionBankPanel(QWidget):
             self.worker = None
         self.btn_add.setEnabled(True)
         self.btn_filter.setEnabled(True)
+        # Quyết định tải tiếp sau khi đã dọn worker, không nối finished trong
+        # callback kết quả: lúc đó luồng có thể đã phát finished từ trước.
+        reload_needed = self._reload_after_request
+        self._reload_after_request = False
+        if reload_needed and not self.closing:
+            self.reload_questions()
 
     def _on_chapters_loaded(self, res: dict):
         """Đổ danh sách môn học vào ComboBox lọc, sau đó tự động tải tiếp danh sách câu hỏi."""
@@ -300,9 +308,8 @@ class QuestionBankPanel(QWidget):
                 seen.add(ch["course_id"])
                 self.cb_course.addItem(ch["course_name"], ch["course_id"])
         self.cb_course.blockSignals(False)
-        # Chờ worker hiện tại dọn xong (_cleanup_worker) mới chạy worker tiếp theo tải câu hỏi
-        if self.worker is not None:
-            self.worker.finished.connect(self.reload_questions)
+        # _cleanup_worker sẽ tải câu hỏi ngay sau khi yêu cầu tải chương kết thúc.
+        self._reload_after_request = True
 
     def _on_questions_loaded(self, res: dict):
         """Nhận danh sách câu hỏi từ Server và gọi _render_table() hiển thị lên bảng."""
@@ -388,12 +395,10 @@ class QuestionBankPanel(QWidget):
             return
         self.lbl_status.setStyleSheet("color: #166534;")
         self.lbl_status.setText(res.get("message", "Thao tác thành công."))
-        if self.worker is not None:
-            self.worker.finished.connect(self.reload_questions)
-        else:
-            self.reload_questions()
+        self._reload_after_request = True
 
     def wait_for_request(self):
         """Chờ worker nền kết thúc an toàn trước khi đóng cửa sổ TeacherView."""
+        self.closing = True
         if self.worker is not None:
             self.worker.wait()

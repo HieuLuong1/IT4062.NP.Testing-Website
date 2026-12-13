@@ -17,6 +17,12 @@ class RoomLobbyWorker(QThread):
                 result = self.network.list_teacher_rooms(*self.arguments)
             elif self.action == "details":
                 result = self.network.get_room_details(*self.arguments)
+            elif self.action == "start_attempt":
+                result = self.network.start_attempt(*self.arguments)
+            elif self.action == "save_answer":
+                result = self.network.save_answer(*self.arguments)
+            elif self.action == "submit_exam":
+                result = self.network.submit_exam(*self.arguments)
             else:
                 result = {"success": False, "message": "Thao tác phòng/kíp không hợp lệ."}
         except Exception:

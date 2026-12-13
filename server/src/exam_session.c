@@ -52,3 +52,169 @@
  */
 
 #include "../include/server.h"
+
+#include "exam_session.h"
+#include <errno.h>
+
+/* Tạo phản hồi lỗi thống nhất. Nếu có transaction, caller rollback trước khi trả. */
+static int attempt_error(char *reply, size_t capacity, const char *code) {
+    if (reply && capacity) snprintf(reply, capacity, "ERR|%s\n", code);
+    return -1;
+}
+
+/**
+ * @brief Xử lý START_ATTEMPT: tạo hoặc mở lại lượt làm bài và trả câu hỏi.
+ * @param db Kết nối SQLite đang mở.
+ * @param student_id ID lấy từ phiên đăng nhập, không lấy từ nội dung client gửi.
+ * @param command Bản tin START_ATTEMPT|session_id đã được tách khỏi luồng TCP.
+ * @param reply Bộ đệm nhận OK|START_ATTEMPT|JSON hoặc ERR|mã_lỗi, kết thúc bằng LF.
+ * @param capacity Dung lượng reply tính cả byte NUL kết thúc chuỗi C.
+ * @return 0 nếu thành công; -1 nếu lỗi. Hàm chỉ tạo nội dung phản hồi, không gửi socket.
+ */
+int exam_session_start(sqlite3 *db, int student_id, const char *command,
+                       char *reply, size_t capacity) {
+    if (!db || !command || !reply || capacity < 128)
+        return attempt_error(reply, capacity, "INVALID_REQUEST");
+    if (student_id <= 0) return attempt_error(reply, capacity, "UNAUTHENTICATED");
+
+    /* 1. Đọc đúng một session_id; không nhận student_id do client tự gửi. */
+    const char prefix[] = "START_ATTEMPT|";
+    if (strncmp(command, prefix, sizeof(prefix) - 1))
+        return attempt_error(reply, capacity, "INVALID_REQUEST");
+    const char *id_text = command + sizeof(prefix) - 1;
+    if (!*id_text) return attempt_error(reply, capacity, "INVALID_REQUEST");
+    for (const char *p = id_text; *p; p++)
+        if (*p < '0' || *p > '9') return attempt_error(reply, capacity, "INVALID_REQUEST");
+    errno = 0;
+    char *end;
+    sqlite3_int64 session_id = strtoll(id_text, &end, 10);
+    if (errno || *end || session_id <= 0)
+        return attempt_error(reply, capacity, "INVALID_REQUEST");
+
+    const char *error = "DATABASE_ERROR";
+    sqlite3_stmt *stmt = NULL;
+    sqlite3_int64 attempt_id = 0;
+    int course_id = 0, question_count = 0;
+    int rc;
+    /* Tạo lượt và chọn câu phải cùng thành công; lỗi thì rollback toàn bộ. */
+    if (sqlite3_exec(db, "BEGIN IMMEDIATE", NULL, NULL, NULL) != SQLITE_OK)
+        return attempt_error(reply, capacity, error);
+
+    /* 2. Kiểm tra tài khoản còn là sinh viên approved trong DB. */
+    const char *sql = "SELECT 1 FROM users u JOIN students st ON st.student_id=u.user_id "
+                      "WHERE u.user_id=? AND u.role='student' AND u.status='approved'";
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) goto fail;
+    sqlite3_bind_int(stmt, 1, student_id);
+    rc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt); stmt = NULL;
+    if (rc != SQLITE_ROW) { if (rc == SQLITE_DONE) error = "FORBIDDEN"; goto fail; }
+
+    /* 3. Kiểm tra thành viên, đề published, ca running và giờ do server quyết định. */
+    sql = "SELECT rs.status,s.status,e.status,e.course_id,e.question_count,"
+          "s.start_time<=datetime('now','localtime'),s.end_time>datetime('now','localtime') "
+          "FROM sessions s JOIN exams e ON e.exam_id=s.exam_id "
+          "LEFT JOIN room_students rs ON rs.room_id=s.room_id AND rs.student_id=? "
+          "WHERE s.session_id=?";
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) goto fail;
+    sqlite3_bind_int(stmt, 1, student_id);
+    sqlite3_bind_int64(stmt, 2, session_id);
+    rc = sqlite3_step(stmt);
+    if (rc != SQLITE_ROW) { if (rc == SQLITE_DONE) error = "SESSION_NOT_FOUND"; goto fail; }
+    const char *membership = (const char *)sqlite3_column_text(stmt, 0);
+    if (!membership || strcmp(membership, "active")) {
+        error = membership && !strcmp(membership, "banned") ? "ROOM_BANNED" : "ROOM_NOT_JOINED";
+        goto fail;
+    }
+    if (strcmp((const char *)sqlite3_column_text(stmt, 1), "running")) {
+        error = "SESSION_NOT_RUNNING"; goto fail;
+    }
+    if (strcmp((const char *)sqlite3_column_text(stmt, 2), "published")) {
+        error = "EXAM_NOT_AVAILABLE"; goto fail;
+    }
+    if (!sqlite3_column_int(stmt, 5)) { error = "SESSION_NOT_DUE"; goto fail; }
+    if (!sqlite3_column_int(stmt, 6)) { error = "SESSION_ENDED"; goto fail; }
+    course_id = sqlite3_column_int(stmt, 3);
+    question_count = sqlite3_column_int(stmt, 4);
+    sqlite3_finalize(stmt); stmt = NULL;
+
+    /* 4. Vào lại cùng ca phải giữ giờ bắt đầu và danh sách câu của lượt trước. */
+    sql = "SELECT a.attempt_id,a.status,"
+          "datetime(a.start_at,'+'||e.duration_minute||' minutes')>datetime('now','localtime') "
+          "FROM attempts a JOIN sessions s ON s.session_id=a.session_id "
+          "JOIN exams e ON e.exam_id=s.exam_id WHERE a.session_id=? AND a.student_id=?";
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) goto fail;
+    sqlite3_bind_int64(stmt, 1, session_id);
+    sqlite3_bind_int(stmt, 2, student_id);
+    rc = sqlite3_step(stmt);
+    if (rc == SQLITE_ROW) {
+        attempt_id = sqlite3_column_int64(stmt, 0);
+        if (strcmp((const char *)sqlite3_column_text(stmt, 1), "in_progress")) {
+            error = "ATTEMPT_CLOSED"; goto fail;
+        }
+        if (!sqlite3_column_int(stmt, 2)) { error = "ATTEMPT_ENDED"; goto fail; }
+    } else if (rc != SQLITE_DONE) goto fail;
+    sqlite3_finalize(stmt); stmt = NULL;
+
+    /* Chỉ tạo lượt khi chưa có: vào lại không cấp thêm thời gian hay bốc lại câu. */
+    if (!attempt_id) {
+        if (question_count <= 0) { error = "EXAM_HAS_NO_QUESTIONS"; goto fail; }
+        sql = "INSERT INTO attempts(session_id,student_id) VALUES(?,?)";
+        if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) goto fail;
+        sqlite3_bind_int64(stmt, 1, session_id);
+        sqlite3_bind_int(stmt, 2, student_id);
+        if (sqlite3_step(stmt) != SQLITE_DONE) goto fail;
+        sqlite3_finalize(stmt); stmt = NULL;
+        attempt_id = sqlite3_last_insert_rowid(db);
+
+        /* Schema hiện tại chỉ gắn đề với môn, chưa có bảng exam_questions.
+         * Lấy đủ question_count câu cùng môn và lưu ID để không bốc lại khi reconnect. */
+        sql = "INSERT INTO attempt_questions(attempt_id,question_id) "
+              "SELECT ?,q.question_id FROM questions q JOIN chapters ch ON ch.chapter_id=q.chapter_id "
+              "WHERE ch.course_id=? ORDER BY random() LIMIT ?";
+        if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) goto fail;
+        sqlite3_bind_int64(stmt, 1, attempt_id);
+        sqlite3_bind_int(stmt, 2, course_id);
+        sqlite3_bind_int(stmt, 3, question_count);
+        if (sqlite3_step(stmt) != SQLITE_DONE) goto fail;
+        if (sqlite3_changes(db) != question_count) { error = "NOT_ENOUGH_QUESTIONS"; goto fail; }
+        sqlite3_finalize(stmt); stmt = NULL;
+    }
+
+    /* 5. JSON escape tiếng Việt/dấu phân cách. Chỉ SELECT nội dung và lựa chọn;
+     * tuyệt đối không lấy is_correct hoặc question_short_answers xuống sinh viên. */
+    sql = "SELECT json_object('attempt_id',a.attempt_id,'session_id',s.session_id,"
+          "'session_name',s.session_name,'exam_title',e.title,'server_time',datetime('now','localtime'),"
+          "'deadline',min(s.end_time,datetime(a.start_at,'+'||e.duration_minute||' minutes')),"
+          "'questions',json((SELECT json_group_array(json(item)) FROM ("
+          "SELECT json_object('attempt_question_id',aq.attempt_question_id,'question_id',q.question_id,"
+          "'content',q.content,'question_type',q.question_type,"
+          "'saved_answer',json_object('option_ids',json((SELECT json_group_array(selected_option_id) "
+          "FROM answers WHERE attempt_question_id=aq.attempt_question_id AND selected_option_id IS NOT NULL)),"
+          "'text',coalesce((SELECT answer_text FROM answers WHERE attempt_question_id=aq.attempt_question_id LIMIT 1),'')),"
+          "'options',json(("
+          "SELECT json_group_array(json(opt)) FROM (SELECT json_object('option_id',o.option_id,"
+          "'content',o.content) AS opt FROM question_options o WHERE o.question_id=q.question_id "
+          "ORDER BY o.option_id)))) AS item FROM attempt_questions aq "
+          "JOIN questions q ON q.question_id=aq.question_id WHERE aq.attempt_id=a.attempt_id "
+          "ORDER BY aq.attempt_question_id)))) FROM attempts a JOIN sessions s ON s.session_id=a.session_id "
+          "JOIN exams e ON e.exam_id=s.exam_id WHERE a.attempt_id=?";
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) goto fail;
+    sqlite3_bind_int64(stmt, 1, attempt_id);
+    if (sqlite3_step(stmt) != SQLITE_ROW) goto fail;
+    const char *json = (const char *)sqlite3_column_text(stmt, 0);
+    if (!json) goto fail;
+    /* Sao chép JSON trước finalize vì con trỏ json thuộc bộ nhớ của SQLite.
+     * LF kết thúc bản tin TCP; NUL chỉ kết thúc chuỗi C trong bộ đệm phía server. */
+    int length = snprintf(reply, capacity, "OK|START_ATTEMPT|%s\n", json);
+    if (length < 0 || (size_t)length >= capacity) { error = "RESPONSE_TOO_LARGE"; goto fail; }
+    sqlite3_finalize(stmt); stmt = NULL;
+    if (sqlite3_exec(db, "COMMIT", NULL, NULL, NULL) != SQLITE_OK) goto fail;
+    return 0;
+
+/* Các nhánh goto fail cùng dọn câu lệnh SQL và hủy thay đổi chưa hoàn tất.
+ * Tránh để lại lượt làm bài thiếu câu hỏi khi một bước giữa chừng thất bại. */
+fail:
+    if (stmt) sqlite3_finalize(stmt);
+    sqlite3_exec(db, "ROLLBACK", NULL, NULL, NULL);
+    return attempt_error(reply, capacity, error);
+}

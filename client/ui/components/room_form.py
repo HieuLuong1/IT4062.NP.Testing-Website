@@ -35,7 +35,8 @@ class RoomForm(QFrame):
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title.setStyleSheet("font-size: 25px; font-weight: bold; color: #1e3c72;")
         form.addWidget(title)
-        subtitle = QLabel("Thiết lập phòng thi và chia sẻ mã với sinh viên.")
+        self.subtitle = QLabel("Thiết lập phòng thi và chia sẻ mã với sinh viên.")
+        subtitle = self.subtitle
         subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
         subtitle.setWordWrap(True)  # Tự xuống dòng khi câu dài hơn chiều rộng nhãn.
         subtitle.setStyleSheet("color: #64748b; font-size: 13px; margin-bottom: 6px;")
@@ -74,8 +75,9 @@ class RoomForm(QFrame):
                     selection-background-color: #1e3c72; selection-color: #ffffff;
                 }
             """)
-        note = QLabel("Phòng thi thật chỉ dành cho sinh viên có mã hoặc được thêm vào. "
+        self.note = QLabel("Phòng thi thật chỉ dành cho sinh viên có mã hoặc được thêm vào. "
                       "Đề thi và lịch tổ chức được cấu hình theo từng kíp thi.")
+        note = self.note
         note.setWordWrap(True)
         note.setStyleSheet("font-size: 12px; color: #64748b;")
         form.addWidget(note)
@@ -95,3 +97,25 @@ class RoomForm(QFrame):
         self.code_output.setReadOnly(True)  # Mã do server sinh; người dùng chỉ xem và sao chép.
         self.code_output.setAlignment(Qt.AlignmentFlag.AlignCenter)
         form.addWidget(self.code_output)
+
+        self.type_input.currentIndexChanged.connect(self._update_room_hint)
+        self.visibility_input.currentIndexChanged.connect(self._update_room_hint)
+        self._update_room_hint()
+
+    def _update_room_hint(self):
+        """Phòng luyện tập công khai được tìm trong danh sách, không cần hướng dẫn nhập mã."""
+        public_practice = (self.type_input.currentData() == "practice"
+                           and self.visibility_input.currentData() == "public")
+        self.subtitle.setText(
+            "Tạo phòng luyện tập để sinh viên tìm và tham gia trực tiếp."
+            if public_practice else "Thiết lập phòng thi và chia sẻ mã với sinh viên.")
+        self.note.setText(
+            "Sinh viên có thể thấy phòng trong danh sách phòng luyện tập công khai và nhấn Tham gia. "
+            "Đề thi và lịch tổ chức được cấu hình theo từng kíp thi."
+            if public_practice else
+            "Phòng thi thật hoặc phòng luyện tập riêng tư yêu cầu mã để tham gia hoặc được thêm vào. "
+            "Đề thi và lịch tổ chức được cấu hình theo từng kíp thi.")
+        # Đổi cấu hình thì xóa kết quả trước, tránh hiển thị mã của phòng đã tạo khác.
+        self.result_label.clear()
+        self.code_output.clear()
+        self.code_output.setVisible(not public_practice)

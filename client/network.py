@@ -859,3 +859,93 @@ class NetworkClient:
         if not res["success"]:
             return res
         return {"success": True, "session_id": res["id"], "status": res["extra"] or new_status, "message": f"Đã chuyển trạng thái ca thi sang {res['extra'] or new_status}."}
+
+    def start_attempt(self, session_id: int) -> dict:
+        """Gửi START_ATTEMPT và kiểm tra dữ liệu trước khi chuyển sang UI.
+
+        Args:
+            session_id: ID ca được chọn trong phòng chờ; không gửi ID sinh viên.
+        Returns:
+            Dictionary có success và attempt khi thành công, hoặc message khi lỗi.
+            Server quyết định quyền vào ca, thời gian và danh sách câu hỏi.
+        """
+        if type(session_id) is not int or not 0 < session_id <= 2**63 - 1:
+            return {"success": False, "message": "Mã ca thi không hợp lệ."}
+        response = self._lobby_send(f"START_ATTEMPT|{session_id}")
+        parts = response.split("|", 2)  # Nội dung JSON có thể chứa dấu |.
+        if len(parts) != 3 or parts[:2] != ["OK", "START_ATTEMPT"]:
+            messages = {
+                "UNAUTHENTICATED": "Vui lòng đăng nhập lại.",
+                "FORBIDDEN": "Chỉ sinh viên đã được duyệt mới được vào thi.",
+                "ROOM_NOT_JOINED": "Bạn chưa tham gia phòng thi.",
+                "ROOM_BANNED": "Bạn đã bị cấm trong phòng này.",
+                "SESSION_NOT_FOUND": "Không tìm thấy ca thi.",
+                "SESSION_NOT_RUNNING": "Ca thi chưa mở hoặc đã đóng.",
+                "SESSION_NOT_DUE": "Chưa đến giờ bắt đầu theo máy chủ.",
+                "SESSION_ENDED": "Ca thi đã hết giờ.",
+                "EXAM_NOT_AVAILABLE": "Đề thi chưa ở trạng thái published.",
+                "EXAM_HAS_NO_QUESTIONS": "Đề thi chưa có số lượng câu hỏi hợp lệ.",
+                "NOT_ENOUGH_QUESTIONS": "Ngân hàng môn học không đủ câu hỏi cho đề thi.",
+                "ATTEMPT_CLOSED": "Lượt thi đã nộp hoặc bị hủy, không thể mở lại.",
+                "ATTEMPT_ENDED": "Lượt thi đã hết thời lượng làm bài.",
+                "RESPONSE_TOO_LARGE": "Đề thi quá lớn để tải trong một bản tin.",
+                "UNKNOWN_COMMAND": "Server chưa hỗ trợ vào thi. Hãy build và khởi động lại server.",
+                "TIMEOUT": "Chưa nhận được đề. Vào lại ca để khôi phục lượt thi; không tự gửi lại yêu cầu.",
+            }
+            code = parts[1] if len(parts) > 1 and parts[0] == "ERR" else ""
+            return {"success": False, "message": messages.get(code, "Không tải được đề thi. Vui lòng kiểm tra kết nối.")}
+        try:
+            attempt = json.loads(parts[2])
+            if (not isinstance(attempt, dict) or type(attempt.get("attempt_id")) is not int
+                    or attempt["attempt_id"] <= 0 or type(attempt.get("session_id")) is not int
+                    or attempt["session_id"] != session_id
+                    or not all(isinstance(attempt.get(key), str) for key in
+                               ("session_name", "exam_title", "server_time", "deadline"))
+                    or not isinstance(attempt.get("questions"), list) or not attempt["questions"]):
+                raise ValueError("Thông tin lượt thi không hợp lệ")
+            # Chỉ chuyển dữ liệu đúng cấu trúc sang UI; ID câu trong lượt không được trùng.
+            # Kiểm tra này phát hiện phản hồi sai, không thay thế kiểm tra quyền ở server.
+            seen = set()
+            for question in attempt["questions"]:
+                if (not isinstance(question, dict) or type(question.get("attempt_question_id")) is not int
+                        or question["attempt_question_id"] <= 0 or question["attempt_question_id"] in seen
+                        or not isinstance(question.get("content"), str)
+                        or question.get("question_type") not in ("single_choice", "multiple_choice", "short_answer")
+                        or not isinstance(question.get("options"), list)):
+                    raise ValueError("Câu hỏi không hợp lệ")
+                seen.add(question["attempt_question_id"])
+                for option in question["options"]:
+                    if (not isinstance(option, dict) or type(option.get("option_id")) is not int
+                            or option["option_id"] <= 0 or not isinstance(option.get("content"), str)):
+                        raise ValueError("Phương án không hợp lệ")
+            return {"success": True, "attempt": attempt}
+        except (ValueError, TypeError):
+            return {"success": False, "message": "Server trả về dữ liệu đề thi không hợp lệ."}
+
+    def save_answer(self, attempt_question_id: int, answer: dict) -> dict:
+        """Lưu thay thế một câu trả lời; JSON escape LF để bản tin TCP vẫn là một dòng."""
+        if "text" in answer and len(answer["text"].encode("utf-8")) > 500:
+            return {"success": False, "message": "Câu trả lời ngắn vượt giới hạn 500 byte UTF-8. Hãy rút gọn rồi thử lại."}
+        payload = json.dumps(answer, ensure_ascii=False, separators=(",", ":"))
+        response = self._lobby_send(f"SAVE_ANSWER|{attempt_question_id}|{payload}")
+        if response == f"OK|SAVE_ANSWER|{attempt_question_id}":
+            return {"success": True}
+        return {"success": False, "message": "Chưa lưu được đáp án. Kiểm tra kết nối, quyền vào phòng và thời hạn làm bài rồi thử lại."}
+
+    def submit_exam(self, attempt_id: int) -> dict:
+        """Gọi giao thức SUBMIT_EXAM của bộ chấm hiện có; không tự gửi lại khi timeout."""
+        response = self._lobby_send(f"SUBMIT_EXAM|{attempt_id}")
+        parts = response.split("|")
+        if len(parts) == 5 and parts[:2] == ["OK", "SUBMIT_RESULT"]:
+            try:
+                return {"success": True, "score": float(parts[2]),
+                        "correct": int(parts[3]), "total": int(parts[4])}
+            except ValueError:
+                pass
+        code = parts[1] if len(parts) > 1 and parts[0] == "ERR" else ""
+        messages = {"ALREADY_SUBMITTED": "Lượt thi này đã được nộp trước đó.",
+                    "PERMISSION_DENIED": "Bạn không có quyền nộp lượt thi này.",
+                    "ATTEMPT_NOT_FOUND": "Không tìm thấy lượt làm bài."}
+        uncertain = code == "ALREADY_SUBMITTED" or code not in ("PERMISSION_DENIED", "ATTEMPT_NOT_FOUND", "INVALID_ATTEMPT_ID", "NO_QUESTIONS_FOUND")
+        return {"success": False, "uncertain": uncertain,
+                "message": messages.get(code, "Chưa xác nhận được kết quả nộp bài. Hãy kiểm tra kết quả trước khi thao tác tiếp.")}

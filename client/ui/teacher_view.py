@@ -302,6 +302,11 @@ class TeacherView(QWidget):
         if self.network is None:
             self.result_label.setText("Chưa có kết nối mạng.")
             return
+        # Giữ cấu hình của chính request; kết quả không phụ thuộc lựa chọn về sau.
+        self._creating_public_practice = (self.type_input.currentData() == "practice"
+                                          and self.visibility_input.currentData() == "public")
+        for field in (self.name_input, self.type_input, self.visibility_input):
+            field.setEnabled(False)
         self.create_button.setEnabled(False)
         self.result_label.setStyleSheet("color: #64748b; font-size: 13px;")
         self.create_button.setText("Đang tạo phòng…")
@@ -318,8 +323,15 @@ class TeacherView(QWidget):
     def _show_result(self, result):
         if result.get("success"):
             self.result_label.setStyleSheet("color: #166534; font-size: 13px;")
-            self.result_label.setText("Tạo phòng thành công. Sao chép mã để chia sẻ với sinh viên.")
-            self.code_output.setText(result["room_code"])
+            if self._creating_public_practice:
+                self.result_label.setText(
+                    "Tạo phòng thành công. Sinh viên có thể tìm và tham gia trong danh sách phòng luyện tập công khai.")
+                self.code_output.clear()
+                self.code_output.hide()
+            else:
+                self.result_label.setText("Tạo phòng thành công. Sao chép mã để chia sẻ với sinh viên.")
+                self.code_output.setText(result["room_code"])
+                self.code_output.show()
         else:
             self.result_label.setStyleSheet("color: #b91c1c; font-size: 13px;")
             self.result_label.setText(result.get("message", "Tạo phòng thất bại."))
@@ -328,6 +340,8 @@ class TeacherView(QWidget):
         self.worker.deleteLater()
         self.worker = None
         self.create_button.setEnabled(True)
+        for field in (self.name_input, self.type_input, self.visibility_input):
+            field.setEnabled(True)
         self.create_button.setText("Tạo phòng")
         self.browser.reload_rooms()
 
