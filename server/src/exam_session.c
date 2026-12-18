@@ -218,3 +218,48 @@ fail:
     sqlite3_exec(db, "ROLLBACK", NULL, NULL, NULL);
     return attempt_error(reply, capacity, error);
 }
+
+/** GET_ATTEMPT_RESULT|id: chỉ xem lượt đã nộp của chính tài khoản approved.
+ * Kết quả không phụ thuộc kíp còn mở hay đã đóng; membership vẫn phải active.
+ * Trả 0/ -1 và ghi OK|GET_ATTEMPT_RESULT|JSON hoặc ERR, không gửi socket tại đây. */
+int exam_session_result(sqlite3 *db, int student_id, const char *command,
+                        char *reply, size_t capacity) {
+    if (!db || !command || !reply || capacity < 128)
+        return attempt_error(reply, capacity, "INVALID_REQUEST");
+    if (student_id <= 0) return attempt_error(reply, capacity, "UNAUTHENTICATED");
+    const char prefix[] = "GET_ATTEMPT_RESULT|";
+    if (strncmp(command, prefix, sizeof(prefix)-1))
+        return attempt_error(reply, capacity, "INVALID_REQUEST");
+    const char *text = command + sizeof(prefix)-1;
+    if (!*text) return attempt_error(reply, capacity, "INVALID_REQUEST");
+    for (const char *p = text; *p; p++)
+        if (*p < '0' || *p > '9') return attempt_error(reply, capacity, "INVALID_REQUEST");
+    errno = 0;
+    char *end;
+    sqlite3_int64 id = strtoll(text, &end, 10);
+    if (errno || *end || id <= 0) return attempt_error(reply, capacity, "INVALID_REQUEST");
+    const char *sql = "SELECT json_object('attempt_id',a.attempt_id,'session_name',s.session_name,"
+        "'exam_title',e.title,'score',a.score,'submit_at',a.submit_at) "
+        "FROM attempts a JOIN sessions s ON s.session_id=a.session_id "
+        "JOIN exams e ON e.exam_id=s.exam_id JOIN users u ON u.user_id=a.student_id "
+        "JOIN students st ON st.student_id=u.user_id "
+        "JOIN room_students rs ON rs.room_id=s.room_id AND rs.student_id=a.student_id "
+        "WHERE a.attempt_id=? AND a.student_id=? AND a.status='submitted' "
+        "AND u.role='student' AND u.status='approved' AND rs.status='active'";
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK)
+        return attempt_error(reply, capacity, "DATABASE_ERROR");
+    sqlite3_bind_int64(stmt, 1, id);
+    sqlite3_bind_int(stmt, 2, student_id);
+    int rc = sqlite3_step(stmt);
+    if (rc != SQLITE_ROW) {
+        sqlite3_finalize(stmt);
+        return attempt_error(reply, capacity, rc == SQLITE_DONE ? "RESULT_NOT_AVAILABLE" : "DATABASE_ERROR");
+    }
+    const char *json = (const char *)sqlite3_column_text(stmt, 0);
+    int length = json ? snprintf(reply, capacity, "OK|GET_ATTEMPT_RESULT|%s\n", json) : -1;
+    sqlite3_finalize(stmt);
+    if (length < 0 || (size_t)length >= capacity)
+        return attempt_error(reply, capacity, "RESPONSE_TOO_LARGE");
+    return 0;
+}

@@ -3,6 +3,7 @@ from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import QWidget, QLabel, QHBoxLayout
 from ui.components.room_menu import RoomMenuButton
+from ui.theme import apply_theme
 
 
 class RoomNavigation(QWidget):
@@ -16,10 +17,11 @@ class RoomNavigation(QWidget):
         super().__init__(parent)
         self.user_info = user_info or {}
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)  # QWidget con cần bật vẽ nền stylesheet.
-        self.setFixedHeight(38)
-        self.setStyleSheet("background-color: #2a5298;")
+        self.setObjectName("roomNavigation")
+        apply_theme(self)
+        self.setFixedHeight(56)
         sub_layout = QHBoxLayout(self)
-        sub_layout.setContentsMargins(14, 0, 14, 0)
+        sub_layout.setContentsMargins(14, 8, 14, 8)
         sub_layout.setSpacing(10)
 
         self.btn_hamburger = RoomMenuButton()
@@ -28,14 +30,16 @@ class RoomNavigation(QWidget):
 
         lbl_hint = QLabel("Danh mục phòng")
         lbl_hint.setFont(QFont("Segoe UI", 10))
-        lbl_hint.setStyleSheet("color: #d8e3f0;")
+        lbl_hint.setStyleSheet("color: #1e3c72; font-weight: 600;")
         sub_layout.addWidget(lbl_hint)
         sub_layout.addStretch()  # Đẩy nhãn vai trò về mép phải của thanh.
 
         self.lbl_role = QLabel(f"Vai trò: {self._role_label(self.user_info)}")
         self.lbl_role.setFont(QFont("Segoe UI", 9, QFont.Weight.DemiBold))
-        self.lbl_role.setStyleSheet("color: #cbdcf7; padding-right: 4px;")
-        sub_layout.addWidget(self.lbl_role)
+        self.lbl_role.setStyleSheet("color: #64748b; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 6px; padding: 5px 10px;")
+        self.lbl_role.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lbl_role.setFixedHeight(32)
+        sub_layout.addWidget(self.lbl_role, 0, Qt.AlignmentFlag.AlignVCenter)
 
     def set_user_info(self, user_info):
         """Cập nhật dictionary tài khoản và dòng chữ vai trò.

@@ -14,6 +14,7 @@
 #include "server.h"
 #include "net_io.h"
 #include "logger.h"
+#include "room_lobby.h"
 
 #define IDLE_LONGEST_TIMEOUT 60 // Ngưỡng lâu nhất để giữ gói tin 
 
@@ -119,6 +120,7 @@ int main(int argc, char *argv[]){
         g_pfds[i].fd = -1;
         g_pfds[i].events = POLLIN;  
     } 
+    time_t last_expiry_check = 0;
     while(1){
         // ready để lưu số lượng socket đang có sự kiện xảy ra
         // Tự động sau 5000ms sẽ tự động gọi server dậy 
@@ -130,6 +132,12 @@ int main(int argc, char *argv[]){
             break;
         }
         time_t now = time(NULL);
+        /* Vòng poll thức dậy tối đa sau 5 giây khi rảnh; không cần client gửi yêu cầu. */
+        if (now != last_expiry_check) {
+            if (room_lobby_expire_sessions(db_get_connection()) < 0)
+                loggerWrite(LOG_WARN, "SESSION", -1, -1, "EXPIRE", "FAIL", "Cannot expire sessions");
+            last_expiry_check = now;
+        }
         if(ready > 0 && (g_pfds[0].revents & POLLIN)){
             while(1){
                 struct sockaddr_in cli_addr; 

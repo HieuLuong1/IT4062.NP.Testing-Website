@@ -4,8 +4,9 @@ from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QPushButton, QScrollArea,
     QFrame, QButtonGroup, QSizePolicy, QLineEdit, QMessageBox,
 )
-from ui.theme import apply_theme
+from ui.theme import apply_theme, PRIMARY
 from workers.room_lobby_worker import RoomLobbyWorker
+from ui.components.custom_inputs import PrimaryButton
 
 
 class AnswerOption(QPushButton):
@@ -53,6 +54,7 @@ class AnswerOption(QPushButton):
 
 class SessionQuestions(QWidget):
     back_requested = pyqtSignal()
+    submitted = pyqtSignal(int)
 
     def __init__(self, parent=None, network=None):
         """Tạo trang câu hỏi có thanh cuộn và phát tín hiệu khi quay lại phòng chờ."""
@@ -79,7 +81,7 @@ class SessionQuestions(QWidget):
         actions = QHBoxLayout()
         actions.addWidget(self.back_button)
         actions.addStretch()
-        self.submit_button = QPushButton("Nộp bài")
+        self.submit_button = PrimaryButton("Nộp bài")
         self.submit_button.clicked.connect(self._submit)
         actions.addWidget(self.submit_button)
         layout.addLayout(actions)
@@ -214,7 +216,7 @@ class SessionQuestions(QWidget):
             self.answered.add(number)
         else:
             self.answered.discard(number)
-        background, color = ("#2563eb", "white") if answered else ("white", "#1e3c72")
+        background, color = (PRIMARY, "white") if answered else ("white", "#1e3c72")
         self.question_buttons[number].setStyleSheet(
             f"QPushButton {{ background: {background}; color: {color}; "
             "border: 1px solid #b8c6da; border-radius: 6px; padding: 0; }")
@@ -276,9 +278,8 @@ class SessionQuestions(QWidget):
             self.closed_attempt = True
             self.submitting = False
             self._enable_editing(False)
-            self.note.setText(f"Đã nộp bài. Điểm: {result['score']:.2f}/10 — "
-                              f"Đúng {result['correct']}/{result['total']} câu.")
-            QMessageBox.information(self, "Kết quả nộp bài", self.note.text())
+            self.note.setText("Đã nộp bài. Kết quả được xem tại phòng chờ.")
+            self.submitted.emit(self.attempt["attempt_id"])
 
     def _request_finished(self):
         """Giải phóng worker trước khi bắt đầu lưu câu kế tiếp."""

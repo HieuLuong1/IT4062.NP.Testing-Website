@@ -1,6 +1,6 @@
 /*
  * Phòng dành cho sinh viên: kiểm tra quyền -> SELECT danh sách / INSERT thành viên.
- * Giao thức vẫn là một dòng UTF-8; phần danh sách là JSON do SQLite mã hóa.
+ * Giao thức vẫn là một dòng UTF-8; phần danh sách/tham gia là JSON do SQLite mã hóa.
  * Không tự mở socket, không lấy ID sinh viên từ dữ liệu client gửi.
  */
 #include "student_rooms.h"
@@ -15,14 +15,7 @@ static int fail(char *reply, size_t capacity, const char *code) {
     return -1;
 }
 
-/**
- * @brief Kiểm tra lại role/status/hồ sơ trong DB, không chỉ tin trạng thái UI.
- * @param db Kết nối dùng chung; hàm chỉ mượn và không tự đóng.
- * @param user_id ID lấy từ ClientSession; 0 nếu chưa đăng nhập.
- * @param reply Buffer nhận ERR khi tài khoản không đủ quyền hoặc truy vấn lỗi.
- * @param capacity Dung lượng reply, bao gồm NUL.
- * @return 0 nếu là sinh viên approved có hồ sơ students; -1 và ERR nếu không.
- */
+/** @brief Kiểm tra lại role/status/hồ sơ trong DB, không chỉ tin trạng thái UI. */
 static int check_student(sqlite3 *db, int user_id, char *reply, size_t capacity) {
     if (!db) return fail(reply, capacity, "DATABASE_ERROR");
     if (user_id <= 0) return fail(reply, capacity, "UNAUTHENTICATED");
@@ -33,17 +26,12 @@ static int check_student(sqlite3 *db, int user_id, char *reply, size_t capacity)
         return fail(reply, capacity, "DATABASE_ERROR");
     sqlite3_bind_int(stmt, 1, user_id);
     int result = sqlite3_step(stmt);
-    sqlite3_finalize(stmt); /* Giải phóng câu SQL, không đóng kết nối dùng chung. */
+    sqlite3_finalize(stmt);
     if (result == SQLITE_ROW) return 0;
     return fail(reply, capacity, result == SQLITE_DONE ? "FORBIDDEN" : "DATABASE_ERROR");
 }
 
-/**
- * @brief Đọc ID thập phân không âm, từ chối dấu, khoảng trắng, tràn và ký tự thừa.
- * @param text Chuỗi số kết thúc NUL từ trường cuối bản tin.
- * @param value Con trỏ đầu ra nhận số int64 nếu hợp lệ.
- * @return 0 nếu hợp lệ; -1 nếu sai. JOIN kiểm tra thêm ID phải lớn hơn 0.
- */
+/** @brief Đọc ID thập phân không âm, từ chối dấu, khoảng trắng, tràn và ký tự thừa. */
 static int parse_id(const char *text, sqlite3_int64 *value) {
     if (!text || !*text) return -1;
     for (const char *p = text; *p; p++)
@@ -57,10 +45,9 @@ static int parse_id(const char *text, sqlite3_int64 *value) {
 }
 
 /**
- * @brief Lọc phòng theo quyền sinh viên và ghép một trang JSON vào reply.
- * Hợp đồng tham số/giá trị trả về được khai báo đầy đủ trong student_rooms.h.
- * cursor là ID cuối trang trước, 0 để bắt đầu. MY lọc membership active;
- * PUBLIC_PRACTICE lọc luyện tập công khai và loại banned ngay trong SQL.
+ * @brief Lọc phòng theo tab OFFICIAL / PRACTICE, sắp xếp mới nhất lên trên (room_id DESC).
+ * OFFICIAL: phòng thi đã active (công khai + riêng tư) và phòng thi công khai chưa vào.
+ * PRACTICE: mọi phòng luyện tập (công khai + riêng tư), loại banned.
  */
 int student_rooms_list(sqlite3 *db, int user_id, const char *command,
                        char *reply, size_t capacity) {
@@ -69,43 +56,39 @@ int student_rooms_list(sqlite3 *db, int user_id, const char *command,
 
     const char *scope;
     const char *cursor;
-    if (!strncmp(command, "LIST_ROOMS|MY|", 14)) {
-        scope = "MY";
-        cursor = command + 14;
-    } else if (!strncmp(command, "LIST_ROOMS|PUBLIC_PRACTICE|", 27)) {
-        scope = "PUBLIC_PRACTICE";
-        cursor = command + 27;
+    if (!strncmp(command, "LIST_ROOMS|OFFICIAL|", 20)) {
+        scope = "OFFICIAL";
+        cursor = command + 20;
+    } else if (!strncmp(command, "LIST_ROOMS|PRACTICE|", 20)) {
+        scope = "PRACTICE";
+        cursor = command + 20;
     } else return fail(reply, capacity, "INVALID_REQUEST");
-    sqlite3_int64 after_id; /* Cursor không phải số trang: ID lớn hơn nó mới được lấy. */
+    sqlite3_int64 after_id;
     if (parse_id(cursor, &after_id) < 0) return fail(reply, capacity, "INVALID_REQUEST");
 
-    /* JSON do SQLite tạo, tự escape dấu nháy/xuống dòng trong tên và họ tên.
-     * Không chọn room_code: danh sách không phát tán mã tham gia phòng.
-     * LEFT JOIN giữ cả phòng công khai chưa tham gia. Banned luôn bị loại. */
     const char *sql =
         "SELECT r.room_id, json_object('room_id',r.room_id,'room_name',r.room_name,"
         "'type',r.type,'visibility',r.visibility,'teacher_name',u.fullname,"
         "'joined',CASE WHEN rs.status='active' THEN 1 ELSE 0 END) "
         "FROM exam_rooms r JOIN users u ON u.user_id=r.managed_by "
         "LEFT JOIN room_students rs ON rs.room_id=r.room_id AND rs.student_id=? "
-        "WHERE r.room_id>? AND "
-        "((?='MY' AND rs.status='active') OR "
-        "(?='PUBLIC_PRACTICE' AND r.type='practice' AND r.visibility='public' "
-        "AND (rs.status IS NULL OR rs.status='active'))) ORDER BY r.room_id LIMIT ?";
+        "WHERE (?=0 OR r.room_id<?) AND "
+        "((?='OFFICIAL' AND r.type='official' AND (rs.status='active' OR (r.visibility='public' AND rs.status IS NULL))) OR "
+        "(?='PRACTICE' AND r.type='practice' AND (rs.status IS NULL OR rs.status='active'))) "
+        "ORDER BY r.room_id DESC LIMIT ?";
     sqlite3_stmt *stmt = NULL;
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK)
         return fail(reply, capacity, "DATABASE_ERROR");
     sqlite3_bind_int(stmt, 1, user_id);
     sqlite3_bind_int64(stmt, 2, after_id);
-    sqlite3_bind_text(stmt, 3, scope, -1, SQLITE_STATIC);
+    sqlite3_bind_int64(stmt, 3, after_id);
     sqlite3_bind_text(stmt, 4, scope, -1, SQLITE_STATIC);
-    sqlite3_bind_int(stmt, 5, STUDENT_ROOM_PAGE_SIZE + 1); /* Dòng thứ 21 chỉ để biết còn trang sau. */
+    sqlite3_bind_text(stmt, 5, scope, -1, SQLITE_STATIC);
+    sqlite3_bind_int(stmt, 6, STUDENT_ROOM_PAGE_SIZE + 1);
 
-    /* Chừa 64 byte đầu cho tiền tố/cursor, ghép JSON ngay trong reply để không
-     * cấp phát buffer lớn trên stack. Cuối hàm memmove về sau tiền tố thật. */
     size_t used = 64;
     reply[used++] = '[';
-    int count = 0, result; /* count đếm số phòng thực sự ghi, không tính dòng dò trang sau. */
+    int count = 0, result;
     sqlite3_int64 last_id = 0, next_id = 0;
     while ((result = sqlite3_step(stmt)) == SQLITE_ROW) {
         if (count == STUDENT_ROOM_PAGE_SIZE) { next_id = last_id; break; }
@@ -113,7 +96,7 @@ int student_rooms_list(sqlite3 *db, int user_id, const char *command,
         size_t length = json ? strlen(json) : 0;
         if (!json || length + used + 4 >= capacity) {
             sqlite3_finalize(stmt);
-            return fail(reply, capacity, "RESPONSE_TOO_LARGE"); /* Không trả danh sách bị cắt cụt. */
+            return fail(reply, capacity, "RESPONSE_TOO_LARGE");
         }
         if (count) reply[used++] = ',';
         memcpy(reply + used, json, length);
@@ -128,7 +111,7 @@ int student_rooms_list(sqlite3 *db, int user_id, const char *command,
     reply[used++] = '\n';
     char prefix[64];
     int prefix_size = snprintf(prefix, sizeof(prefix), "OK|LIST_ROOMS|%lld|", (long long)next_id);
-    memmove(reply + prefix_size, reply + 64, used - 64); /* Hai vùng nhớ có thể chồng nhau. */
+    memmove(reply + prefix_size, reply + 64, used - 64);
     memcpy(reply, prefix, (size_t)prefix_size);
     reply[prefix_size + used - 64] = '\0';
     return 0;
@@ -144,10 +127,8 @@ static int valid_code(const char *code) {
 }
 
 /**
- * @brief Thêm thành viên active hoặc xác nhận thành viên active đã có.
- * Hợp đồng tham số/giá trị trả về xem student_rooms.h. Hai lệnh cùng đi qua
- * một đường kiểm tra: phòng tồn tại -> không banned -> đúng chính sách -> INSERT.
- * Không tạo kíp thi, không ghi vào attempts, không tự sửa schema.
+ * @brief Thêm thành viên active hoặc xác nhận đã active; hỗ trợ cả mã kèm expected_room_id.
+ * Trả về OK|JOIN_ROOM|{"room_id":...,"room_name":"...","type":"..."}\n khi thành công.
  */
 int student_rooms_join(sqlite3 *db, int user_id, const char *command,
                        char *reply, size_t capacity) {
@@ -155,10 +136,23 @@ int student_rooms_join(sqlite3 *db, int user_id, const char *command,
     if (check_student(db, user_id, reply, capacity) < 0) return -1;
     int by_code = !strncmp(command, "JOIN_ROOM_BY_CODE|", 18);
     const char *argument;
+    char code_buf[7] = {0};
     sqlite3_int64 requested_id = 0;
+    sqlite3_int64 expected_room_id = 0;
     if (by_code) {
         argument = command + 18;
-        if (!valid_code(argument)) return fail(reply, capacity, "INVALID_ROOM_CODE");
+        const char *sep = strchr(argument, '|');
+        if (sep) {
+            if ((size_t)(sep - argument) != 6) return fail(reply, capacity, "INVALID_ROOM_CODE");
+            memcpy(code_buf, argument, 6);
+            code_buf[6] = '\0';
+            if (!valid_code(code_buf)) return fail(reply, capacity, "INVALID_ROOM_CODE");
+            if (parse_id(sep + 1, &expected_room_id) < 0 || expected_room_id == 0)
+                return fail(reply, capacity, "INVALID_REQUEST");
+            argument = code_buf;
+        } else if (!valid_code(argument)) {
+            return fail(reply, capacity, "INVALID_ROOM_CODE");
+        }
     } else {
         if (strncmp(command, "JOIN_ROOM|", 10)) return fail(reply, capacity, "INVALID_REQUEST");
         argument = command + 10;
@@ -166,8 +160,6 @@ int student_rooms_join(sqlite3 *db, int user_id, const char *command,
             return fail(reply, capacity, "INVALID_REQUEST");
     }
 
-    /* Tìm phòng và trạng thái thành viên trong một truy vấn. Không nhận user_id
-     * từ client. Tham gia bằng ID chỉ dành cho phòng luyện tập công khai. */
     const char *sql = by_code ?
         "SELECT r.room_id,r.type,r.visibility,rs.status FROM exam_rooms r "
         "LEFT JOIN room_students rs ON rs.room_id=r.room_id AND rs.student_id=? WHERE r.room_code=?" :
@@ -177,7 +169,6 @@ int student_rooms_join(sqlite3 *db, int user_id, const char *command,
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK)
         return fail(reply, capacity, "DATABASE_ERROR");
     sqlite3_bind_int(stmt, 1, user_id);
-    /* Cùng vị trí dấu ? nhưng tham số thứ hai là text khi dùng mã, int64 khi dùng ID. */
     if (by_code) sqlite3_bind_text(stmt, 2, argument, -1, SQLITE_TRANSIENT);
     else sqlite3_bind_int64(stmt, 2, requested_id);
     int result = sqlite3_step(stmt);
@@ -186,18 +177,19 @@ int student_rooms_join(sqlite3 *db, int user_id, const char *command,
         return fail(reply, capacity, result == SQLITE_DONE ? "ROOM_NOT_FOUND" : "DATABASE_ERROR");
     }
     sqlite3_int64 room_id = sqlite3_column_int64(stmt, 0);
-    int practice = !strcmp((const char *)sqlite3_column_text(stmt, 1), "practice");
-    int public_room = !strcmp((const char *)sqlite3_column_text(stmt, 2), "public");
+    const char *type_text = (const char *)sqlite3_column_text(stmt, 1);
+    const char *vis_text = (const char *)sqlite3_column_text(stmt, 2);
+    int practice = type_text && !strcmp(type_text, "practice");
+    int public_room = vis_text && !strcmp(vis_text, "public");
     const char *status = (const char *)sqlite3_column_text(stmt, 3);
-    int active = status && !strcmp(status, "active");
     int banned = status && !strcmp(status, "banned");
-    sqlite3_finalize(stmt); /* Đọc xong các giá trị trước khi giải phóng statement. */
+    sqlite3_finalize(stmt);
+
+    if (by_code && expected_room_id > 0 && room_id != expected_room_id)
+        return fail(reply, capacity, "ROOM_CODE_MISMATCH");
     if (banned) return fail(reply, capacity, "ROOM_BANNED");
     if (!by_code && !(practice && public_room)) return fail(reply, capacity, "ROOM_NOT_PUBLIC");
-    if (!active && practice && !public_room) return fail(reply, capacity, "ROOM_PRIVATE");
 
-    /* ON CONFLICT DO NOTHING giúp yêu cầu lặp không tạo thành viên trùng và
-     * không ghi đè banned. SELECT lại để xử lý cả thay đổi từ kết nối DB khác. */
     sql = "INSERT INTO room_students(room_id,student_id,status) VALUES(?,?,'active') "
           "ON CONFLICT(room_id,student_id) DO NOTHING";
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK)
@@ -207,15 +199,25 @@ int student_rooms_join(sqlite3 *db, int user_id, const char *command,
     result = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
     if (result != SQLITE_DONE) return fail(reply, capacity, "DATABASE_ERROR");
-    if (sqlite3_prepare_v2(db, "SELECT status FROM room_students WHERE room_id=? AND student_id=?", -1, &stmt, NULL) != SQLITE_OK)
+
+    if (sqlite3_prepare_v2(db,
+            "SELECT rs.status, json_object('room_id',r.room_id,'room_name',r.room_name,'type',r.type) "
+            "FROM exam_rooms r JOIN room_students rs ON rs.room_id=r.room_id "
+            "WHERE r.room_id=? AND rs.student_id=?", -1, &stmt, NULL) != SQLITE_OK)
         return fail(reply, capacity, "DATABASE_ERROR");
     sqlite3_bind_int64(stmt, 1, room_id);
     sqlite3_bind_int(stmt, 2, user_id);
     result = sqlite3_step(stmt);
     status = result == SQLITE_ROW ? (const char *)sqlite3_column_text(stmt, 0) : NULL;
-    active = status && !strcmp(status, "active");
+    const char *payload = result == SQLITE_ROW ? (const char *)sqlite3_column_text(stmt, 1) : NULL;
+    int active = status && !strcmp(status, "active");
+    if (!active) {
+        sqlite3_finalize(stmt);
+        return fail(reply, capacity, result == SQLITE_ROW ? "ROOM_BANNED" : "DATABASE_ERROR");
+    }
+    int written = payload ? snprintf(reply, capacity, "OK|JOIN_ROOM|%s\n", payload) : -1;
     sqlite3_finalize(stmt);
-    if (!active) return fail(reply, capacity, result == SQLITE_ROW ? "ROOM_BANNED" : "DATABASE_ERROR");
-    snprintf(reply, capacity, "OK|JOIN_ROOM|%lld\n", (long long)room_id);
+    if (written < 0 || (size_t)written >= capacity)
+        return fail(reply, capacity, "RESPONSE_TOO_LARGE");
     return 0;
 }
