@@ -592,6 +592,14 @@ class NetworkClient:
                         or not self._valid_room_time(session.get("end_time"))
                         or session["start_time"] >= session["end_time"]):
                     raise ValueError("Thông tin kíp không hợp lệ")
+                # Thiếu trường không đồng nghĩa chưa làm: đây có thể là server chưa build lại.
+                if "attempt" not in session and not details["can_manage"]:
+                    return {"success": False, "message": "Server chưa cập nhật trạng thái bài thi. Hãy build và khởi động lại server."}
+                attempt = session.get("attempt")
+                if attempt is not None and (not isinstance(attempt, dict)
+                        or not self._valid_room_id(attempt.get("attempt_id"))
+                        or attempt.get("status") not in ("in_progress", "submitted", "cancelled_cheat")):
+                    raise ValueError("Lượt làm bài không hợp lệ")
                 seen.add(session["session_id"])
             return {"success": True, "details": details}
         except (ValueError, TypeError, RecursionError):
@@ -950,3 +958,23 @@ class NetworkClient:
         uncertain = code == "ALREADY_SUBMITTED" or code not in ("PERMISSION_DENIED", "ATTEMPT_NOT_FOUND", "INVALID_ATTEMPT_ID", "NO_QUESTIONS_FOUND")
         return {"success": False, "uncertain": uncertain,
                 "message": messages.get(code, "Chưa xác nhận được kết quả nộp bài. Hãy kiểm tra kết quả trước khi thao tác tiếp.")}
+
+    def get_attempt_result(self, attempt_id):
+        """Đọc kết quả riêng khi sinh viên bấm Xem kết quả; không tải đáp án đúng."""
+        if not self._valid_room_id(attempt_id):
+            return self._room_error("ERR|INVALID_REQUEST")
+        response = self._lobby_send(f"GET_ATTEMPT_RESULT|{attempt_id}")
+        parts = response.split("|", 2)
+        if len(parts) != 3 or parts[:2] != ["OK", "GET_ATTEMPT_RESULT"]:
+            return {"success": False, "message": "Chưa có kết quả hoặc bạn không có quyền xem lượt thi này."}
+        try:
+            result = json.loads(parts[2])
+            if (not isinstance(result, dict) or not self._valid_room_id(result.get("attempt_id"))
+                    or result["attempt_id"] != attempt_id
+                    or not all(isinstance(result.get(key), str) for key in ("session_name", "exam_title"))
+                    or type(result.get("score")) not in (int, float) or not 0 <= result["score"] <= 10
+                    or not self._valid_room_time(result.get("submit_at"))):
+                raise ValueError("Kết quả không hợp lệ")
+            return {"success": True, "result": result}
+        except (ValueError, TypeError, RecursionError):
+            return self._room_error("ERR|INVALID_RESPONSE")

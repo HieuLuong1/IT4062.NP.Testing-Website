@@ -70,6 +70,14 @@ class TeacherView(QWidget):
         self.exam_sessions = ExamSessionPanel(network)
         self.tabs.addTab(self.exam_sessions, "Đề thi & Ca thi")
         self.tabs.currentChanged.connect(self._on_tab_changed)
+        # Chỉ nối điều hướng vào các widget/API sẵn có của hai tab.
+        self._pending_session_room = None
+        self._pending_stats_code = None
+        self._stats_waiting_worker = None
+        self.browser.create_session_requested.connect(self._navigate_create_session)
+        self.browser.room_stats_requested.connect(self._navigate_room_stats)
+        self.exam_sessions.cb_room.model().rowsInserted.connect(
+            lambda *_: QTimer.singleShot(0, self._select_session_room))
         if auto_load:
             QTimer.singleShot(0, self.browser.activate)
 
@@ -290,6 +298,68 @@ class TeacherView(QWidget):
         if self.detail_worker is not None:
             self.detail_worker.deleteLater()
             self.detail_worker = None
+
+    def _navigate_create_session(self, room_id):
+        """Mở tab của Hiển và chọn phòng bằng ID; giữ nguyên luồng tạo/mở kíp."""
+        self._pending_session_room = room_id
+        self.tabs.setCurrentWidget(self.exam_sessions)
+        self._select_session_room()
+        self.exam_sessions.txt_session_name.setFocus()
+
+    def _select_session_room(self):
+        """Chờ dropdown tải xong; không chọn theo tên vì tên phòng có thể trùng."""
+        if self._pending_session_room is None:
+            return
+        if self.tabs.currentWidget() is not self.exam_sessions:
+            self._pending_session_room = None
+            return
+        combo = self.exam_sessions.cb_room
+        index = combo.findData(self._pending_session_room)
+        if index >= 0:
+            combo.setCurrentIndex(index)
+            self._pending_session_room = None
+
+    def _navigate_room_stats(self, room_code):
+        """Đi đến thống kê của phòng; các hàm tải/chấm/xuất của Hiếu giữ nguyên."""
+        self._pending_stats_code = room_code
+        self.tabs.setCurrentWidget(self.tab_stats)
+        if self.rooms_worker is None:
+            self._load_rooms_list()
+        self._select_stats_room()
+
+    def _select_stats_room(self):
+        """Đợi yêu cầu cũ dọn xong rồi chọn phòng, tránh bỏ qua vì detail_worker bận."""
+        if self._pending_stats_code is None:
+            return
+        if self.tabs.currentWidget() is not self.tab_stats:
+            self._pending_stats_code = None
+            return
+        worker = self.rooms_worker or self.detail_worker
+        if worker is not None:
+            if self._stats_waiting_worker is not worker:
+                self._stats_waiting_worker = worker
+                worker.finished.connect(self._resume_stats_navigation)
+            # Worker có thể vừa phát finished trước khi nối signal điều hướng.
+            if worker.isFinished():
+                QTimer.singleShot(0, self._select_stats_room)
+            return
+        code = self._pending_stats_code
+        self._pending_stats_code = None
+        for index in range(self.room_combo.count()):
+            data = self.room_combo.itemData(index)
+            if data and data.get("room_code") == code:
+                # Đổi lựa chọn gọi đúng handler hiện có; dữ liệu vừa được tải lại ở trên.
+                if self.room_combo.currentIndex() == index:
+                    self._on_room_selected(index)
+                else:
+                    self.room_combo.setCurrentIndex(index)
+                return
+        QMessageBox.information(self, "Thống kê phòng", "Chưa tải được phòng này trong danh sách thống kê.")
+
+    def _resume_stats_navigation(self):
+        self._stats_waiting_worker = None
+        # Các callback dọn worker hiện có chạy xong trước lượt điều hướng tiếp theo.
+        QTimer.singleShot(0, self._select_stats_room)
 
     def _create_room(self):
         """Chụp form và gửi yêu cầu tạo phòng ở luồng phụ."""

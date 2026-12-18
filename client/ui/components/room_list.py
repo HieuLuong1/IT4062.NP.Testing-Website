@@ -126,6 +126,7 @@ class RoomList(QWidget):
             self.table.setColumnWidth(4, max(
                 self.table.columnWidth(4), button.minimumWidth() + 24))
             self.table.setCellWidget(row_index, 4, container)
+            self.table.setRowHeight(row_index, max(60, button.height() + 20))
             self.row_buttons.append(button)
         self.page_label.setText(f"Trang {page}")
         self.empty_label.setText(

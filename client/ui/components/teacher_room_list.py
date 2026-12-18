@@ -74,6 +74,7 @@ class TeacherRoomList(QWidget):
             actions.addWidget(button)
             self.table.setColumnWidth(5, max(self.table.columnWidth(5), button.minimumWidth() + 24))
             self.table.setCellWidget(row, 5, container)
+            self.table.setRowHeight(row, max(60, button.height() + 20))
             self.row_buttons.append(button)
         self._update_buttons()
 

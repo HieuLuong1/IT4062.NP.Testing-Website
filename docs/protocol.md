@@ -165,7 +165,7 @@ Chạy sử dụng: khởi động lại server bằng `make run-server`, sau đ
 `.venv/bin/python client/main.py`. DB mới nạp seed có sinh viên
 `sv.an20230001@sis.hust.edu.vn`, mật khẩu mẫu `password123`.
 
-## 5. Danh sách phòng giảng viên và phòng chờ chỉ đọc
+## 5. Danh sách phòng giảng viên và phòng chờ
 
 ```text
 LIST_TEACHER_ROOMS|cursor
@@ -187,9 +187,12 @@ Không trả mã phòng qua chi tiết, ngân hàng đề, câu hỏi hay đáp 
 
 Phòng chờ polling mỗi 3 giây khi hiển thị, dừng khi rời trang hoặc mất quyền/mạng.
 Timestamp theo giờ địa phương server, định dạng YYYY-MM-DD HH:MM:SS.
-API này chỉ đọc: không tạo lịch, mở kíp hoặc tự đổi kíp sang completed.
+API không tạo lịch hay mở kíp. Server tự cập nhật kíp thi thật scheduled/running quá end_time
+sang completed qua vòng poll (khi rảnh tối đa khoảng 5 giây), và đồng bộ trước khi trả chi tiết phòng.
+Không đổi kíp cancelled; không tự nộp/chấm các lượt đang làm.
 Quản lý câu hỏi, ngân hàng đề và vòng đời kíp thuộc module của thành viên khác.
-GET_ROOM_DETAILS chỉ đọc; nút Vào thi trên phòng chờ gọi START_ATTEMPT riêng.
+Mỗi session trả thêm attempt=null hoặc {attempt_id,status} của chính sinh viên.
+Giảng viên không nhận lượt của sinh viên qua trường này. Nút Vào thi gọi START_ATTEMPT riêng.
 
 Lỗi thêm: ROOM_NOT_JOINED; phản hồi lỗi dùng ERR|CODE và kết thúc LF.
 
@@ -239,4 +242,19 @@ Mỗi lần lưu thay thế nguyên câu trong transaction; lưu lại cùng pay
 Bảng answers cho phép nhiều dòng mỗi attempt_question_id để bộ chấm nhiều lựa chọn
 hiện có đọc được. Server tự chuyển bảng cũ khi khởi động, giữ dữ liệu đã lưu.
 Client gộp chỉnh sửa trong 500 ms, gửi tuần tự, giữ bản mới nếu sửa trong lúc gửi.
-Nộp bài phải chờ lưu hết; lỗi lưu thì chưa gửi SUBMIT_EXAM. Sau nộp khóa chỉnh sửa.
+Nộp bài phải chờ lưu hết; lỗi lưu thì chưa gửi SUBMIT_EXAM. Sau nộp khóa chỉnh sửa và quay lại phòng chờ; không tự hiển thị điểm.
+
+## 8. Xem kết quả đã nộp tại phòng chờ
+
+```text
+GET_ATTEMPT_RESULT|attempt_id
+OK|GET_ATTEMPT_RESULT|JSON_OBJECT
+```
+
+Chỉ tài khoản sinh viên approved, membership active và là chủ lượt submitted mới xem được.
+Lượt chưa nộp/không có quyền trả ERR|RESULT_NOT_AVAILABLE; không cần kíp còn running.
+JSON gồm attempt_id, session_name, exam_title, score, submit_at; không trả câu hỏi,
+đáp án đúng hoặc số câu đúng. UI hiện Xem kết quả theo ca được chọn có lượt submitted,
+đồng thời khóa Vào thi. Khi đang làm dở và còn trong giờ, nút là Tiếp tục làm bài.
+Đề đã bốc giữ ID câu trong attempt_questions và lựa chọn trong answers theo lượt;
+chưa có snapshot bất biến nội dung câu hỏi/đáp án của ngân hàng.

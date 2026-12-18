@@ -111,6 +111,11 @@ void protocolDispatch(ClientSession *client, const char *line, char *resp, size_
                           line, resp, resp_size);
         return;
     }
+    if (!strcmp(cmd, "GET_ATTEMPT_RESULT")) {
+        exam_session_result(db_get_connection(), client->is_authenticated ? client->user_id : 0,
+                            line, resp, resp_size);
+        return;
+    }
     if (!strcmp(cmd, "START_ATTEMPT")) {
         exam_session_start(db_get_connection(), client->is_authenticated ? client->user_id : 0,
                            line, resp, resp_size);

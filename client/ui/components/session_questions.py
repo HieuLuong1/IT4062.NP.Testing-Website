@@ -54,6 +54,7 @@ class AnswerOption(QPushButton):
 
 class SessionQuestions(QWidget):
     back_requested = pyqtSignal()
+    submitted = pyqtSignal(int)
 
     def __init__(self, parent=None, network=None):
         """Tạo trang câu hỏi có thanh cuộn và phát tín hiệu khi quay lại phòng chờ."""
@@ -277,9 +278,8 @@ class SessionQuestions(QWidget):
             self.closed_attempt = True
             self.submitting = False
             self._enable_editing(False)
-            self.note.setText(f"Đã nộp bài. Điểm: {result['score']:.2f}/10 — "
-                              f"Đúng {result['correct']}/{result['total']} câu.")
-            QMessageBox.information(self, "Kết quả nộp bài", self.note.text())
+            self.note.setText("Đã nộp bài. Kết quả được xem tại phòng chờ.")
+            self.submitted.emit(self.attempt["attempt_id"])
 
     def _request_finished(self):
         """Giải phóng worker trước khi bắt đầu lưu câu kế tiếp."""

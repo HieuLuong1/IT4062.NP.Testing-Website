@@ -15,6 +15,16 @@ static int error_reply(char *reply, size_t capacity, const char *code) {
     return -1;
 }
 
+/** Cập nhật ở server ngay cả khi không có client mở phòng chờ.
+ * Chỉ áp dụng thi thật; không mở kíp tự động và không thay đổi bài làm. */
+int room_lobby_expire_sessions(sqlite3 *db) {
+    if (!db) return -1;
+    const char *sql = "UPDATE sessions SET status='completed' "
+        "WHERE status IN ('scheduled','running') AND end_time<=datetime('now','localtime') "
+        "AND room_id IN (SELECT room_id FROM exam_rooms WHERE type='official')";
+    return sqlite3_exec(db, sql, NULL, NULL, NULL) == SQLITE_OK ? 0 : -1;
+}
+
 static int read_id(const char *text, sqlite3_int64 *value) {
     if (!text || !*text) return -1;
     for (const char *p = text; *p; p++)
@@ -129,6 +139,8 @@ static int list_teacher_rooms(sqlite3 *db, int user_id, sqlite3_int64 after,
 static int room_details(sqlite3 *db, int user_id, const char *role, sqlite3_int64 room_id,
                         char *reply, size_t capacity) {
     if (authorize_room(db, user_id, role, room_id, reply, capacity) < 0) return -1;
+    if (room_lobby_expire_sessions(db) < 0)
+        return error_reply(reply, capacity, "DATABASE_ERROR");
     const char *sql =
         "SELECT json_object('room_id',r.room_id,'room_name',r.room_name,'type',r.type,"
         "'visibility',r.visibility,'teacher_name',u.fullname,'can_manage',r.managed_by=?2,"
@@ -138,7 +150,10 @@ static int room_details(sqlite3 *db, int user_id, const char *role, sqlite3_int6
         "SELECT json_object('session_id',s.session_id,'session_name',s.session_name,"
         "'exam_id',e.exam_id,'exam_title',e.title,'course_name',c.course_name,"
         "'duration_minute',e.duration_minute,'question_count',e.question_count,"
-        "'start_time',s.start_time,'end_time',s.end_time,'status',s.status) AS item "
+        "'start_time',s.start_time,'end_time',s.end_time,'status',s.status,"
+        "'attempt',json((SELECT json_object('attempt_id',a.attempt_id,'status',a.status) "
+        "FROM attempts a JOIN users student ON student.user_id=a.student_id "
+        "WHERE a.session_id=s.session_id AND a.student_id=?2 AND student.role='student'))) AS item "
         "FROM sessions s JOIN exams e ON e.exam_id=s.exam_id JOIN courses c ON c.course_id=e.course_id "
         "WHERE s.room_id=r.room_id ORDER BY s.start_time,s.session_id)))) "
         "FROM exam_rooms r JOIN users u ON u.user_id=r.managed_by WHERE r.room_id=?1";

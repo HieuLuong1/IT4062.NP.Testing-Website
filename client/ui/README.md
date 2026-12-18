@@ -41,7 +41,7 @@ MY chỉ hiển thị thành viên active. Danh sách chung chỉ luyện tập 
 không có phòng bị banned. Không trả mã phòng từ API danh sách. Sau tham gia chỉ
 hiển thị danh sách đã cập nhật; phần ca thi/làm bài thuộc chức năng tiếp theo.
 
-## Danh sách phòng teacher và phòng chờ chỉ đọc
+## Danh sách phòng teacher và phòng chờ
 
 - TeacherView gồm Phòng của tôi và Tạo phòng.
 - components/teacher_rooms.py: danh sách phòng của teacher, mã chia sẻ, phân trang, xem phòng.
@@ -64,12 +64,12 @@ Chỉ giữ style riêng cho trạng thái nghiệp vụ (thành công/cảnh b�
 
 ## Sinh viên vào ca, xem câu hỏi
 
-- Phòng chờ có nút Vào thi ca đã chọn phía trên bảng, hỗ trợ nhấp đúp vào ca.
+- Phòng chờ có nút Vào thi/Tiếp tục/Xem kết quả trên từng dòng kíp; không cần chọn dòng trước.
 - Chỉ sinh viên active được vào ca running trong khung giờ thi; server kiểm tra lại.
 - RoomLobbyWorker gọi NetworkClient.start_attempt() để tạo/khôi phục lượt thi.
 - components/session_questions.py hiển thị câu và lựa chọn, không lộ đáp án đúng.
 - Tự lưu đáp án sau 500 ms, khôi phục khi vào lại; bảng số câu trắng/xanh theo nội dung đã trả lời.
-- Nộp bài chờ lưu hết rồi gọi SUBMIT_EXAM của module chấm bài hiện có; nộp xong khóa chỉnh sửa.
+- Nộp bài chờ lưu hết rồi gọi SUBMIT_EXAM của module chấm bài hiện có; nộp xong khóa chỉnh sửa và quay về phòng chờ.
 - Tạm dừng polling khi xem câu hỏi và tiếp tục khi quay lại.
 - Hiện chọn câu theo môn của đề và question_count, chưa có bộ câu riêng theo exam_id.
 
@@ -84,3 +84,15 @@ Chỉ giữ style riêng cho trạng thái nghiệp vụ (thành công/cảnh b�
 - NetworkClient kiểm tra JSON, ID, cursor và trường phòng/kíp trước khi chuyển dữ liệu lên UI.
 - Sinh viên tham gia theo mã hoặc luyện tập công khai; sau thành công tải lại đúng tab.
   Mở phòng dùng RoomLobby chung; server kiểm tra chủ phòng hoặc membership active.
+
+- Phòng chờ có trạng thái bài của sinh viên và nút Xem kết quả cho lượt đã nộp;
+  lượt submitted/cancelled_cheat không được vào thi lại. Điểm chỉ hiện khi bấm xem.
+- Server tự kết thúc kíp thi thật quá giờ; chưa tự nộp/chấm bài đang làm.
+
+## Điều hướng từ phòng chờ giảng viên
+
+- Tạo kíp thi mở tab Đề thi & Ca thi và chọn sẵn phòng bằng room_id sau khi dropdown tải xong.
+- Xem kết quả trên mỗi dòng kíp mở tab Thống kê & Xuất kết quả theo room_code của phòng.
+  Tab thống kê hiện vẫn hiển thị các kíp của cả phòng, chưa lọc riêng kíp vừa nhấn.
+- Các signal đi từ RoomLobby qua TeacherRooms tới TeacherView; không tạo thêm API,
+  không sửa ExamSessionPanel hoặc các hàm thống kê/xuất kết quả hiện có.

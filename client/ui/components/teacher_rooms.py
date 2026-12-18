@@ -1,4 +1,5 @@
 """Điều phối danh sách phòng giảng viên và mở phòng chờ; bảng nằm ở TeacherRoomList."""
+from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QStackedWidget
 from ui.theme import apply_theme
 from ui.components.teacher_room_list import TeacherRoomList
@@ -7,6 +8,9 @@ from workers.room_lobby_worker import RoomLobbyWorker
 
 
 class TeacherRooms(QWidget):
+    create_session_requested = pyqtSignal(object)
+    room_stats_requested = pyqtSignal(str)
+
     def __init__(self, network, parent=None):
         super().__init__(parent)
         self.network = network
@@ -105,12 +109,18 @@ class TeacherRooms(QWidget):
         """Mở phòng theo ID từ component; server vẫn xác minh quyền chủ phòng."""
         if self.closing or self.worker is not None:
             return
+        room = next((room for room in self.room_list.rooms if room["room_id"] == room_id), None)
+        if room is None:
+            return
         if self.lobby is not None:
             self.lobby.deactivate()
             self.stack.removeWidget(self.lobby)
             self.lobby.deleteLater()
         self.lobby = RoomLobby(self.network, room_id, can_manage=True)
         self.lobby.back_requested.connect(self.back_to_rooms)
+        self.lobby.create_session_requested.connect(self.create_session_requested.emit)
+        self.lobby.room_stats_requested.connect(
+            lambda code=room["room_code"]: self.room_stats_requested.emit(code))
         self.stack.addWidget(self.lobby)
         self.stack.setCurrentWidget(self.lobby)
         self.lobby.activate()

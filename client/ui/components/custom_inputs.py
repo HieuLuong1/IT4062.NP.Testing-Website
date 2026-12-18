@@ -26,11 +26,19 @@ class TableActionButton(PrimaryButton):
     """Nút gọn trong bảng: chừa đủ chiều rộng chữ và không dùng padding của form."""
     def __init__(self, text, parent=None):
         super().__init__(text, parent)
+        # Dùng cùng cách vẽ trên macOS/Linux để baseline không theo nút native.
+        self._button_style = QStyleFactory.create("Fusion")
+        self._button_style.setParent(self)
+        self.setStyle(self._button_style)
         self.setStyleSheet(PRIMARY_BUTTON_STYLE.replace(
-            "padding: 10px 16px", "padding: 6px 12px").replace("min-height: 18px", "min-height: 0px"))
+            "padding: 10px 16px", "padding: 4px 12px").replace("min-height: 18px", "min-height: 0px"))
         self.ensurePolished()
-        self.setFixedHeight(36)
-        self.setMinimumWidth(self.fontMetrics().horizontalAdvance(text) + 28)
+        metrics = self.fontMetrics()
+        # Tính cả ascent/descent để giữ trọn nét dưới của g, p, y và dấu tiếng Việt.
+        text_height = max(metrics.height(), metrics.ascent() + metrics.descent())
+        self.setFixedHeight(max(40, text_height + 20))
+        self.setMinimumWidth(metrics.horizontalAdvance(text) + 32)
+
 
 
 class SquareComboBox(QComboBox):
