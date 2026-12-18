@@ -16,12 +16,12 @@ AppWindow
     └── CreateRoomWorker       tác vụ mạng ở luồng phụ (client/workers/)
 ```
 
-- File trong `components/` chỉ quản lý hiển thị và phát signal; không mở socket
-  hay truy vấn database. Có thể import riêng TopBar hoặc RoomForm ở trang khác.
+- Các form/bảng chỉ quản lý hiển thị và phát signal; không mở socket hay truy vấn DB.
+  TeacherRooms và RoomLobby là các trang điều phối, gọi network qua worker.
 - `NavigationBar` ghép hai thanh và giữ nguyên các signal đang được AppWindow
   sử dụng. Xác nhận đăng xuất và hộp thoại hồ sơ vẫn được xử lý ở đây.
 - `TeacherView` nhận `RoomForm.create_requested`, lấy dữ liệu và chạy worker.
-  Worker trả dictionary qua signal, view cập nhật kết quả trên form.
+  Worker trả dictionary qua signal, view chuyển về RoomForm.show_result().
 - Menu hiện tại là menu thả xuống ở nút ba gạch, chưa phải sidebar dọc.
 - Các chương trình test tạo phòng vẫn dùng TeacherView như trước; việc tách file
   không thay đổi giao thức TCP hoặc handler C.
@@ -29,11 +29,11 @@ AppWindow
 ## Màn hình sinh viên
 
 StudentView được ghép trong AppWindow và dùng chung NavigationBar. Menu MY_EXAMS
-chuyển về danh mục MY, PRACTICE chuyển về PUBLIC_PRACTICE.
+chuyển về danh mục OFFICIAL, PRACTICE chuyển về PRACTICE.
 
 - components/join_room_form.py: ô mã và nút tham gia, phát signal join_requested.
-- components/room_list.py: bảng phòng, hai tab, tải lại, trang trước/sau, nút tham gia.
-- student_view.py: chỉ một worker mỗi lúc; ghi nhớ cursor và cập nhật MY sau khi join.
+- components/room_list.py: bảng phòng, hai tab, trang trước/sau, nút theo từng dòng.
+- student_view.py: giữ nút tải lại và một worker mỗi lúc; cập nhật đúng tab OFFICIAL/PRACTICE sau khi tham gia.
 - workers/student_room_worker.py: gọi list_rooms/join_room_by_code/join_public_room.
 - network.py: giữ request lock trong cả send và recv để không lẫn phản hồi.
 
@@ -72,3 +72,15 @@ Chỉ giữ style riêng cho trạng thái nghiệp vụ (thành công/cảnh b�
 - Nộp bài chờ lưu hết rồi gọi SUBMIT_EXAM của module chấm bài hiện có; nộp xong khóa chỉnh sửa.
 - Tạm dừng polling khi xem câu hỏi và tiếp tục khi quay lại.
 - Hiện chọn câu theo môn của đề và question_count, chưa có bộ câu riêng theo exam_id.
+
+## Luồng phòng dùng chung
+
+- RoomForm giữ widget và cung cấp get_values(), set_busy(), show_result(). TeacherView
+  chỉ chụp cấu hình, gọi CreateRoomWorker rồi chuyển kết quả về form.
+- StudentView và TeacherRooms điều phối network/worker, phân trang bằng cursor_history,
+  next_cursor và _load_page(). Hai danh sách đều lấy phòng mới nhất trước, 20 phòng/trang.
+- RoomList và TeacherRoomList chỉ hiển thị bảng, khóa/mở nút và phát sự kiện theo dòng.
+  Nút tải lại thuộc view chứa bảng. TeacherRoomList xử lý sao chép mã tại giao diện.
+- NetworkClient kiểm tra JSON, ID, cursor và trường phòng/kíp trước khi chuyển dữ liệu lên UI.
+- Sinh viên tham gia theo mã hoặc luyện tập công khai; sau thành công tải lại đúng tab.
+  Mở phòng dùng RoomLobby chung; server kiểm tra chủ phòng hoặc membership active.

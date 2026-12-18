@@ -1,5 +1,6 @@
+from pathlib import Path
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QLineEdit, QPushButton
+from PyQt6.QtWidgets import QLineEdit, QPushButton, QComboBox, QListView, QStyleFactory
 from ui.theme import INPUT_STYLE, PRIMARY_BUTTON_STYLE
 
 
@@ -19,3 +20,44 @@ class PrimaryButton(QPushButton):
         super().__init__(text, parent)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setStyleSheet(PRIMARY_BUTTON_STYLE)
+
+
+class TableActionButton(PrimaryButton):
+    """Nút gọn trong bảng: chừa đủ chiều rộng chữ và không dùng padding của form."""
+    def __init__(self, text, parent=None):
+        super().__init__(text, parent)
+        self.setStyleSheet(PRIMARY_BUTTON_STYLE.replace(
+            "padding: 10px 16px", "padding: 6px 12px").replace("min-height: 18px", "min-height: 0px"))
+        self.ensurePolished()
+        self.setFixedHeight(36)
+        self.setMinimumWidth(self.fontMetrics().horizontalAdvance(text) + 28)
+
+
+class SquareComboBox(QComboBox):
+    """Dropdown vuông, có danh sách Qt riêng để không dùng popup mặc định của macOS."""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        # Fusion bảo đảm danh sách và mũi tên tuân theo stylesheet trên các hệ điều hành.
+        self._combo_style = QStyleFactory.create("Fusion")
+        self._combo_style.setParent(self)
+        self.setStyle(self._combo_style)
+        view = QListView(self)
+        view.setStyle(self._combo_style)
+        view.setSpacing(0)
+        self.setView(view)
+        arrow = (Path(__file__).parent / "assets" / "chevron-down.svg").as_posix()
+        self.setStyleSheet("""
+            QComboBox { color: #1f2937; background: #fafafa; border: 1px solid #cbd5e1;
+                border-radius: 0px; padding: 10px 44px 10px 12px; min-height: 18px; font-size: 14px; }
+            QComboBox:hover, QComboBox:focus { border-color: #1e3c72; }
+            QComboBox:disabled { color: #64748b; background: #f1f5f9; }
+            QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right;
+                width: 34px; border-left: 1px solid #cbd5e1; border-radius: 0px; background: #eef2f7; }
+            QComboBox::down-arrow { image: url("ARROW_PATH"); width: 16px; height: 16px; }
+            QComboBox QAbstractItemView { color: #334155; background: white;
+                border: 1px solid #cbd5e1; border-radius: 0px; padding: 4px;
+                outline: 0; selection-background-color: #e8eef8; selection-color: #1e3c72; }
+            QComboBox QAbstractItemView::item { min-height: 24px; padding: 7px 10px; }
+            QComboBox QAbstractItemView::item:selected { color: #1e3c72; background: #e8eef8; }
+        """.replace("ARROW_PATH", arrow))

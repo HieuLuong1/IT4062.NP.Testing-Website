@@ -105,10 +105,11 @@ nhận ID sinh viên từ client. Không cần sửa schema hiện tại.
 
 ### Danh sách (một dòng UTF-8 kết thúc LF)
 
-- `LIST_ROOMS|MY|cursor`: chỉ phòng đã tham gia với room_students.status=active.
-- `LIST_ROOMS|PUBLIC_PRACTICE|cursor`: chỉ practice/public; loại phòng sinh viên
-  đang bị banned. Phòng đã active vẫn hiện, với joined=1.
-- Cursor đầu tiên là 0. Tối đa 20 phòng/trang, sắp tăng theo room_id.
+- `LIST_ROOMS|OFFICIAL|cursor`: phòng thi đã active (công khai/riêng tư) và
+  phòng thi công khai chưa tham gia. Phòng thi riêng tư chưa tham gia không được liệt kê.
+- `LIST_ROOMS|PRACTICE|cursor`: phòng luyện tập công khai và riêng tư.
+  Cả hai danh sách đều loại phòng mà sinh viên đang bị banned; joined=1 nếu active.
+- Cursor đầu tiên là 0. Tối đa 20 phòng/trang, mới nhất trước (room_id giảm dần).
 - Phản hồi: `OK|LIST_ROOMS|next_cursor|JSON_ARRAY` kèm LF.
 - next_cursor=0 nghĩa là hết; nếu khác 0, dùng làm cursor cho trang tiếp theo.
 - JSON được SQLite json_object() escape (cần SQLite có chức năng JSON), vì tên
@@ -120,24 +121,26 @@ nhận ID sinh viên từ client. Không cần sửa schema hiện tại.
 Ví dụ:
 
 ```text
-LIST_ROOMS|MY|0
+LIST_ROOMS|OFFICIAL|0
 OK|LIST_ROOMS|0|[{"room_id":1,"room_name":"Phòng LTM","type":"official","visibility":"private","teacher_name":"Giảng viên","joined":1}]
 ```
 
 ### Tham gia
 
 - `JOIN_ROOM_BY_CODE|code`: mã đúng 6 ký tự ASCII chữ/số, phân biệt hoa/thường.
-  Cho phép vào phòng thi thật bằng mã; luyện tập riêng tư cần có membership
-  active từ trước (giáo viên thêm). Có mã không tự vượt chính sách phòng riêng tư.
+  Tham gia được thi thật và luyện tập riêng tư nếu không bị banned.
+- `JOIN_ROOM_BY_CODE|code|expected_room_id`: dùng khi nhập mã từ một dòng đã chọn;
+  nếu mã thuộc phòng khác trả ROOM_CODE_MISMATCH.
 - `JOIN_ROOM|room_id`: chỉ cho tự tham gia phòng luyện tập công khai từ danh sách.
-- Thành công: `OK|JOIN_ROOM|room_id` kèm LF. Nếu đã active thì cũng trả thành công,
-  không thêm bản ghi trùng. Không ghi đè banned bằng INSERT OR REPLACE.
-- Chỉ lưu room_students. Không tự tạo attempts hay bắt đầu làm bài.
-- Sau thành công client chuyển sang danh mục MY, tải trang đầu để xem phòng.
-- Lỗi: `ERR|CODE` kèm LF; các mã gồm UNAUTHENTICATED, FORBIDDEN, INVALID_REQUEST,
-  INVALID_ROOM_CODE, ROOM_NOT_FOUND, ROOM_BANNED, ROOM_PRIVATE, ROOM_NOT_PUBLIC,
-  DATABASE_ERROR, RESPONSE_TOO_LARGE. Không tự retry khi timeout; tải lại MY để
-  kiểm tra vì lần gửi trước có thể đã được lưu.
+- Thành công: `OK|JOIN_ROOM|JSON_OBJECT` kèm LF. JSON gồm room_id, room_name, type.
+  Nếu đã active thì cũng trả thành công, không thêm trùng và không ghi đè banned.
+- Chỉ lưu room_students; không tạo attempts hoặc bắt đầu làm bài.
+- Client hiện thông báo và tải trang đầu của tab OFFICIAL/PRACTICE theo loại phòng.
+  Sinh viên bấm Vào phòng trên dòng đã tham gia để mở phòng chờ.
+- Lỗi: `ERR|CODE` kèm LF; gồm UNAUTHENTICATED, FORBIDDEN, INVALID_REQUEST,
+  INVALID_ROOM_CODE, ROOM_NOT_FOUND, ROOM_CODE_MISMATCH, ROOM_BANNED,
+  ROOM_NOT_PUBLIC, DATABASE_ERROR, RESPONSE_TOO_LARGE.
+  Không tự retry khi timeout; tải lại danh sách để kiểm tra kết quả trước khi gửi lại.
 
 ### Phân chia code
 
@@ -174,6 +177,9 @@ OK|GET_ROOM_DETAILS|{...}
 Danh sách chỉ trả phòng do giảng viên đăng nhập quản lý, gồm mã chia sẻ và số kíp;
 20 phòng/trang, cursor=0 để bắt đầu hoặc kết thúc phân trang.
 Chi tiết phòng chỉ dành cho chủ phòng hoặc sinh viên có membership active.
+LIST_TEACHER_ROOMS dùng cùng phân trang như sinh viên: 20 phòng/trang, room_id giảm dần,
+cursor=0 bắt đầu, next_cursor=0 kết thúc; mã phòng chỉ trả cho chủ phòng.
+
 Phản hồi gồm room_id, room_name, type, visibility, teacher_name, can_manage
 (cờ chủ phòng), member_count, server_time và sessions. Mỗi session chứa tên kíp,
 ID/tên đề, môn, thời lượng, số câu, giờ mở/đóng và trạng thái đã lưu trong DB.
@@ -183,7 +189,7 @@ Phòng chờ polling mỗi 3 giây khi hiển thị, dừng khi rời trang ho�
 Timestamp theo giờ địa phương server, định dạng YYYY-MM-DD HH:MM:SS.
 API này chỉ đọc: không tạo lịch, mở kíp hoặc tự đổi kíp sang completed.
 Quản lý câu hỏi, ngân hàng đề và vòng đời kíp thuộc module của thành viên khác.
-Không tạo attempts hoặc nhận đề/làm bài trong luồng phòng chờ.
+GET_ROOM_DETAILS chỉ đọc; nút Vào thi trên phòng chờ gọi START_ATTEMPT riêng.
 
 Lỗi thêm: ROOM_NOT_JOINED; phản hồi lỗi dùng ERR|CODE và kết thúc LF.
 

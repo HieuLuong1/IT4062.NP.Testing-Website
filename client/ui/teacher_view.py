@@ -21,7 +21,7 @@ class TeacherView(QWidget):
     def __init__(self, network, parent=None, auto_load=True):
         super().__init__(parent)
         self.network = network
-        self.worker = None
+        self.worker = None          # Giữ luồng phụ tạo phòng (None = chưa có yêu cầu nào đang chạy)
         self.rooms_worker = None
         self.detail_worker = None
         self.current_detail = None
@@ -52,17 +52,12 @@ class TeacherView(QWidget):
         scroll.setWidget(content)
         create_layout.addWidget(scroll, 1)
 
+        # ==================
+        # Khởi tạo form tạo phòng và nối "chuông báo" create_requested -> hàm _create_room
         self.form = RoomForm()
-        self.form.create_requested.connect(self._create_room)
+        self.form.create_requested.connect(self._create_room)  # Bấm nút "Tạo phòng" trong RoomForm -> chạy _create_room()
         content_layout.addWidget(self.form, alignment=Qt.AlignmentFlag.AlignHCenter)
         content_layout.addStretch()
-
-        self.name_input = self.form.name_input
-        self.type_input = self.form.type_input
-        self.visibility_input = self.form.visibility_input
-        self.create_button = self.form.create_button
-        self.result_label = self.form.result_label
-        self.code_output = self.form.code_output
 
         self.browser = TeacherRooms(network)
         self.tabs.addTab(self.browser, "Phòng của tôi")
@@ -297,52 +292,28 @@ class TeacherView(QWidget):
             self.detail_worker = None
 
     def _create_room(self):
+        """Chụp form và gửi yêu cầu tạo phòng ở luồng phụ."""
         if self.worker is not None:
             return
         if self.network is None:
-            self.result_label.setText("Chưa có kết nối mạng.")
+            self.form.show_result({"success": False, "message": "Chưa có kết nối mạng."})
             return
-        # Giữ cấu hình của chính request; kết quả không phụ thuộc lựa chọn về sau.
-        self._creating_public_practice = (self.type_input.currentData() == "practice"
-                                          and self.visibility_input.currentData() == "public")
-        for field in (self.name_input, self.type_input, self.visibility_input):
-            field.setEnabled(False)
-        self.create_button.setEnabled(False)
-        self.result_label.setStyleSheet("color: #64748b; font-size: 13px;")
-        self.create_button.setText("Đang tạo phòng…")
-        self.result_label.setText("Đang gửi yêu cầu tạo phòng…")
-        self.code_output.clear()
-        self.worker = CreateRoomWorker(
-            self.network, self.name_input.text(), self.type_input.currentData(),
-            self.visibility_input.currentData(), self,
-        )
+        self._room_values = self.form.get_values()
+        self.form.set_busy(True)
+        self.worker = CreateRoomWorker(self.network, **self._room_values, parent=self)
         self.worker.completed.connect(self._show_result)
         self.worker.finished.connect(self._finish_request)
         self.worker.start()
 
     def _show_result(self, result):
-        if result.get("success"):
-            self.result_label.setStyleSheet("color: #166534; font-size: 13px;")
-            if self._creating_public_practice:
-                self.result_label.setText(
-                    "Tạo phòng thành công. Sinh viên có thể tìm và tham gia trong danh sách phòng luyện tập công khai.")
-                self.code_output.clear()
-                self.code_output.hide()
-            else:
-                self.result_label.setText("Tạo phòng thành công. Sao chép mã để chia sẻ với sinh viên.")
-                self.code_output.setText(result["room_code"])
-                self.code_output.show()
-        else:
-            self.result_label.setStyleSheet("color: #b91c1c; font-size: 13px;")
-            self.result_label.setText(result.get("message", "Tạo phòng thất bại."))
+        """Form lo hiển thị; view chỉ chuyển kết quả và cấu hình đã gửi."""
+        self.form.show_result(result, self._room_values)
 
     def _finish_request(self):
+        """Dọn worker rồi mở form và cập nhật danh sách phòng."""
         self.worker.deleteLater()
         self.worker = None
-        self.create_button.setEnabled(True)
-        for field in (self.name_input, self.type_input, self.visibility_input):
-            field.setEnabled(True)
-        self.create_button.setText("Tạo phòng")
+        self.form.set_busy(False)
         self.browser.reload_rooms()
 
     def wait_for_request(self):
@@ -350,7 +321,7 @@ class TeacherView(QWidget):
         self.question_bank.wait_for_request()
         self.exam_sessions.wait_for_request()
         if self.worker is not None:
-            self.worker.wait()
+            self.worker.wait()  # Chờ luồng phụ tạo phòng chạy xong trước khi đóng view
         if self.rooms_worker is not None:
             self.rooms_worker.wait()
         if self.detail_worker is not None:

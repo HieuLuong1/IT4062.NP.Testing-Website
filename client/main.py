@@ -14,6 +14,7 @@ from ui.splash_view import SplashScreen
 from ui.auth_view import AuthView
 from ui.app_window import AppWindow
 from network import NetworkClient
+from ui.theme import apply_theme
 
 # Nạp biến từ file .env (nếu có) ở thư mục dự án
 load_dotenv()
@@ -120,6 +121,8 @@ class AppController:
 
 def main():
     app = QApplication(sys.argv)
+    # Hộp thoại mở thành cửa sổ riêng cũng nhận palette chung thay vì màu dark mode.
+    apply_theme(app)
     controller = AppController()
     controller.start()
     sys.exit(app.exec())

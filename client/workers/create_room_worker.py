@@ -18,7 +18,7 @@ class CreateRoomWorker(QThread):
         Returns:
             None; chưa gửi yêu cầu cho đến khi start() được gọi."""
         super().__init__(parent)  # Khởi tạo QThread; chưa chạy luồng ở bước này.
-        self.network = network  # Dùng lại kết nối đăng nhập mà controller đã tạo.
+        self.network = network  # Kết nối TCP đã đăng nhập sẵn
         self.values = (name, room_type, visibility)  # Chụp dữ liệu lúc bấm nút; worker không đọc widget.
 
     def run(self):
