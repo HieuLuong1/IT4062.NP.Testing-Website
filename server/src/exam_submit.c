@@ -109,8 +109,8 @@ void handleSubmitExam(sqlite3 *db, int user_id, const char *role, int attempt_id
                     int chosenWrongOpts = sqlite3_column_int(st, 2);
                     if(totalCorrectOpts > 0 && chosenCorrectOpts == totalCorrectOpts && chosenWrongOpts == 0) isCorrect = 1;
                 }
+                sqlite3_finalize(st);
             }
-            sqlite3_finalize(st);
         }
         else if(strcmp(qTypes[i], "short_answer") == 0){
             const char *sqlSA = "select answer_text from answers where attempt_question_id = ? limit 1;";

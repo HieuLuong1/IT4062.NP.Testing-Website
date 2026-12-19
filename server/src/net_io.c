@@ -45,53 +45,71 @@ int sendLine(int fd, const char* line){
     return 0;
 }
 
+int flushOut(ClientSession *client){
+    while(client->out_sent < client->out_len){
+        ssize_t n = send(client->fd, client->out_buf + client->out_sent, (size_t)(client->out_len - client->out_sent), MSG_NOSIGNAL);
+        if(n > 0) client->out_sent += (int)n;
+        else if(n < 0){
+            if(errno == EINTR) continue;
+            if(errno == EAGAIN || errno == EWOULDBLOCK) return 0;
+            return -1;
+        }
+        else return -1;
+    }
+    // Gửi sạch rồi thì reset bộ đệm
+    client->out_len = 0;
+    client->out_buf[0] = '\0';
+    client->out_sent = 0;
+    return 1;
+}
+
+int queueLine(ClientSession *client, const char *line){
+    if(!client || client->fd < 0 || !line) return -1;
+    int len = (int)strlen(line);
+    if (client->out_len + len + 1 > BUFFER_SIZE) return -1; // Tràn kho gửi
+    memcpy(client->out_buf + client->out_len, line, (size_t)len);
+    client->out_len += len;
+    client->out_buf[client->out_len++] = '\n';
+    return flushOut(client);
+}
+
 int sessionHandleStream(ClientSession *client){
-    if(!client || client->fd < 0) return -1; 
-    char temp[4096] = {0};
-    ssize_t n = recv(client->fd, temp, sizeof(temp), 0);
-    if(n == 0) return 0;
-    if(n < 0){
-        if(errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) return 1; 
-        return -1;
-    }
-    if(client->recv_len + (int)n >= BUFFER_SIZE){
-        sendLine(client->fd, "ERR|LINE_TOO_LONG");
-        return -1;
-    }
-    // Ghép n bytes mới đọc được hợp lệ vào đuôi của buffer 
-    memcpy(client->recv_buf + client->recv_len, temp, (size_t)n);
-    client->recv_len += n;
-    client->recv_buf[client->recv_len] = '\0';
-
-    char *newLinePtr = NULL;
-    while((newLinePtr = memchr(client->recv_buf, '\n', (size_t)client->recv_len)) != NULL){
-        int lineBytes = (int)(newLinePtr - client->recv_buf) + 1; 
-        char line[MAX_LINE_LEN] = {0};
-        if(lineBytes >= MAX_LINE_LEN){
-            sendLine(client->fd, "ERR|COMMAND_TOO_LONG");
-            return -1; 
+    if(!client || client->fd < 0) return -1;
+    //char buf[BUFFER_SIZE] = {0};
+    while(1){
+        int space = BUFFER_SIZE - 1 - client->recv_len;
+        if(space <= 0){
+            queueLine(client->fd, "ERR|LINE_TOO_LONG");
+            return -1;
         }
-        memcpy(line, client->recv_buf, (size_t)lineBytes);
-        line[lineBytes] = '\0';
-        line[strcspn(line, "\r\n")] = '\0';
-
-        if(strlen(line) > 0){
-            char resp[BUFFER_SIZE] = {0};
-            // Gọi đến hàm Dispatch để xử lí ý nghĩa câu lệnh, kết quả trả vào xâu resp 
-            protocolDispatch(client, line, resp, sizeof(resp));
-            int uid = client->is_authenticated ? client->user_id : -1; 
-            if(strncmp(resp, "OK", 2) == 0 || strncmp(resp, "PONG", 4) == 0){
-                loggerWrite(LOG_INFO, "NET", client->fd, uid, "RESP", "OK", "%s", resp);
-            }
-            else loggerWrite(LOG_WARN, "NET", client->fd, uid, "RESP", "FAIL", "%s", resp); 
-            if(strlen(resp) > 0 && sendLine(client->fd, resp) < 0) return -1; 
+        // Hứng vào cuối của mảng recv_buf
+        ssize_t n = recv(client->fd, client->recv_buf + client->recv_len, (size_t)space, 0);
+        if(n == 0) return 0;
+        if(n < 0){
+            if(errno == EINTR) continue; 
+            if(errno == EAGAIN || errno == EWOULDBLOCK) break;
+            return -1;
         }
-        int remaining = client->recv_len - lineBytes; 
-        if(remaining > 0){
-            memmove(client->recv_buf, newLinePtr + 1, (size_t)remaining); 
-        }
-        client->recv_len = remaining; 
+        client->recv_len += (size_t)n;
         client->recv_buf[client->recv_len] = '\0';
+        // Tìm kiếm kí tự xuống dòng trong xử lí truyền dòng. Nếu không thấy là bị tách gói, bỏ qua
+        // Đối với trường hợp dính gói: sử dụng vòng lặp while để xử lí từng \n 
+        char *nl;
+        while((nl = strchr(client->recv_buf, '\n')) != NULL){
+            // Tìm vị trí đó rồi gán '\0' để tách ra 1 câu 
+            int drop = (int)(nl - client->recv_buf) + 1;
+            *nl = '\0';
+            client->recv_buf[strcspn(client->recv_buf, "\r")] = '\0';
+            if(client->recv_buf[0] != '\0'){
+                char resp[BUFFER_SIZE] = {0};
+                protocolDispatch(client, client->recv_buf, resp, sizeof(resp));
+                if(resp[0] != '\0' && queueLine(client, resp) < 0) return -1;
+            }
+            client->recv_len -= drop;
+            if(client->recv_len > 0) memmove(client->recv_buf, nl + 1, (size_t)client->recv_len);
+            // Đặt kí tự kết thúc ở cuối xâu
+            client->recv_buf[client->recv_len] = '\0';
+        } 
     }
-    return 1; 
+    return 1;
 }

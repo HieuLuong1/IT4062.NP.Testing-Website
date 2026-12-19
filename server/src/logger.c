@@ -46,7 +46,9 @@ void loggerWrite(LogLevel level, const char *req_id, int fd, int uid, const char
             if(p2) {
                 char *p3 = strchr(p2 + 1, ' '); // tìm khoảng trống thứ ba
                 if(p3) {
-                    snprintf(p2 + 1, sizeof(logMessage) - (p2 + 1 - logMessage), "***%s", p3); 
+                    size_t tailLen = strlen(p3);
+                    p2[1] = '*'; p2[2] = '*'; p2[3] = '*';
+                    memmove(p2 + 4, p3, tailLen + 1); // +1 để copy cả '\0' 
                 }
                 else{
                     snprintf(p2 + 1, sizeof(logMessage) - (p2 + 1 - logMessage), "***");

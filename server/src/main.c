@@ -120,6 +120,14 @@ int main(int argc, char *argv[]){
         g_pfds[i].events = POLLIN;  
     } 
     while(1){
+        for(int i = 0; i < MAX_CLIENTS; i++){
+            if(g_pfds[i + 1].fd >= 0){
+                g_pfds[i + 1].events = POLLIN;
+                if(g_clients[i].out_len > g_clients[i].out_sent){
+                    g_pfds[i + 1].events |= POLLOUT;
+                }
+            }
+        }
         // ready để lưu số lượng socket đang có sự kiện xảy ra
         // Tự động sau 5000ms sẽ tự động gọi server dậy 
         int ready = poll(g_pfds, MAX_CLIENTS + 1, 5000); 
@@ -130,6 +138,7 @@ int main(int argc, char *argv[]){
             break;
         }
         time_t now = time(NULL);
+        // Xử lí client mới kết nối đến
         if(ready > 0 && (g_pfds[0].revents & POLLIN)){
             while(1){
                 struct sockaddr_in cli_addr; 
@@ -167,6 +176,7 @@ int main(int argc, char *argv[]){
             }
             ready--;
         }
+        // Xử lí các tín hiệu gửi đến từ các clients đã có sẵn
         for(int i = 0; i < MAX_CLIENTS && ready > 0; i++){
             if(g_pfds[i + 1].fd < 0 || g_pfds[i + 1].revents == 0) continue; 
             ready--; // Ngoài pfds[0] mọi pfds chỉ quản lí 1 socket nên mỗi lần thực thi đều giảm ready đi 1 đơn vị 
@@ -174,9 +184,19 @@ int main(int argc, char *argv[]){
                 int status = sessionHandleStream(&g_clients[i]);
                 if(status > 0) g_last_active[i] = now; 
                 else if(status == 0) closeClientSlot(g_pfds, i, "Client stop connecting"); 
-                else closeClientSlot(g_pfds, i, "Error from client"); 
+                else { closeClientSlot(g_pfds, i, "Error from client"); continue; }
+            }
+            if(g_pfds[i + 1].fd >= 0 && (g_pfds[i + 1].revents & POLLOUT)){
+                if(flushOut(&g_clients[i]) < 0){
+                    loggerWrite(LOG_WARN, "NET", g_clients[i].fd, g_clients[i].is_authenticated ? g_clients[i].user_id : -1, "SEND_FLUSH", "FAIL", "Error flushing output");
+                    closeClientSlot(g_pfds, i, "Error flushing output");
+                } else {
+                    g_last_active[i] = now;
+                }
             }
         }
+        // Kiểm tra kết nối có bị ngắt không. Nếu client đã bị lỗi (tồn tại dữ liệu đọc nhưng mãi không hoàn tất xâu nhận đủ để gửi)
+        // thì server chủ động gửi timeout rồi đóng kết nối. 
         for(int i = 0; i < MAX_CLIENTS; i++){
             if(g_clients[i].fd >= 0 && g_clients[i].recv_len > 0){
                 if(now - g_last_active[i] > IDLE_LONGEST_TIMEOUT){
