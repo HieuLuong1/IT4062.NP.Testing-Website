@@ -140,6 +140,12 @@ int main(int argc, char *argv[]){
             break;
         }
         time_t now = time(NULL);
+        // Phần của Hưng tự động xử lý phòng đã hết giờ
+        if (now != last_expiry_check) {
+            if (room_lobby_expire_sessions(db_get_connection()) < 0)
+                loggerWrite(LOG_WARN, "SESSION", -1, -1, "EXPIRE", "FAIL", "Cannot expire sessions");
+            last_expiry_check = now;
+        }
         // Xử lí client mới kết nối đến
         if(ready > 0 && (g_pfds[0].revents & POLLIN)){
             while(1){
