@@ -14,6 +14,7 @@
 #include "server.h"
 #include "net_io.h"
 #include "logger.h"
+#include "room_lobby.h"
 
 #define IDLE_LONGEST_TIMEOUT 60 // Ngưỡng lâu nhất để giữ gói tin 
 
@@ -119,6 +120,7 @@ int main(int argc, char *argv[]){
         g_pfds[i].fd = -1;
         g_pfds[i].events = POLLIN;  
     } 
+    time_t last_expiry_check = 0;
     while(1){
         for(int i = 0; i < MAX_CLIENTS; i++){
             if(g_pfds[i + 1].fd >= 0){

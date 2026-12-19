@@ -76,7 +76,12 @@ QMenu { color: #334155; background: white; border: 1px solid #e2e8f0; padding: 6
 QMenu::item { padding: 8px 18px; }
 QMenu::item:selected { background: #e8eef8; color: #1e3c72; }
 QToolTip { color: #334155; background: white; border: 1px solid #e2e8f0; padding: 6px; }
-QMessageBox { background: #f7f9fa; }
+QMessageBox, QDialog#joinRoomDialog { background: #f7f9fa; }
+QWidget#roomNavigation { background: white; border-bottom: 1px solid #e2e8f0; }
+QMenu#roomCategoryMenu { background: white; border: 1px solid #e2e8f0;
+    border-radius: 8px; padding: 6px; }
+QMenu#roomCategoryMenu::item { color: #334155; padding: 10px 20px; border-radius: 6px; }
+QMenu#roomCategoryMenu::item:selected { background: #e8eef8; color: #1e3c72; }
 """ + INPUT_STYLE
 
 

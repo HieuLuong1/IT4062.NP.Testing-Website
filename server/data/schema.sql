@@ -139,7 +139,7 @@ CREATE TABLE IF NOT EXISTS attempt_questions (
 
 CREATE TABLE IF NOT EXISTS answers (
     answer_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    attempt_question_id INTEGER NOT NULL UNIQUE,
+    attempt_question_id INTEGER NOT NULL,
     selected_option_id INTEGER,
     answer_text TEXT,
     is_correct INTEGER DEFAULT 0 CHECK(is_correct IN (0, 1)),

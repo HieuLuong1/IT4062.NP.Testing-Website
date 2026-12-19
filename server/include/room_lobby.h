@@ -12,8 +12,11 @@
  * @param reply Bộ đệm phản hồi; dùng BUFFER_SIZE ở dispatcher.
  * @param capacity Dung lượng reply, tính cả NUL.
  * @return 0 nếu thành công, -1 nếu lỗi; ghi OK/ERR kết thúc LF vào reply.
- * Chỉ đọc thông tin phòng/lịch kíp; không thay đổi trạng thái hoặc tạo đề thi.
+ * LIST_TEACHER_ROOMS|cursor trả tối đa 20 phòng, ID giảm dần; cursor=0 bắt đầu, next_cursor=0 kết thúc.
+ * Đồng bộ kíp thi thật quá giờ sang completed trước khi trả chi tiết; không tạo đề/kíp.
  */
 int room_lobby_handle(sqlite3 *db, int user_id, const char *command,
                       char *reply, size_t capacity);
+/* Đánh dấu kíp thi thật quá giờ là completed; không tự nộp/chấm lượt làm bài. */
+int room_lobby_expire_sessions(sqlite3 *db);
 #endif

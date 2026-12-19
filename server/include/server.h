@@ -25,7 +25,7 @@
 #include <sqlite3.h>
 
 /* ---- Cấu hình hệ thống & mạng ---- */
-#define DEFAULT_PORT       8080
+#define DEFAULT_PORT       9090
 #define MAX_CLIENTS        600
 #define BUFFER_SIZE        65536 // 64KB 
 #define MAX_LINE_LEN       65536

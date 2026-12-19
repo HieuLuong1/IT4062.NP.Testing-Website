@@ -105,10 +105,11 @@ nhận ID sinh viên từ client. Không cần sửa schema hiện tại.
 
 ### Danh sách (một dòng UTF-8 kết thúc LF)
 
-- `LIST_ROOMS|MY|cursor`: chỉ phòng đã tham gia với room_students.status=active.
-- `LIST_ROOMS|PUBLIC_PRACTICE|cursor`: chỉ practice/public; loại phòng sinh viên
-  đang bị banned. Phòng đã active vẫn hiện, với joined=1.
-- Cursor đầu tiên là 0. Tối đa 20 phòng/trang, sắp tăng theo room_id.
+- `LIST_ROOMS|OFFICIAL|cursor`: phòng thi đã active (công khai/riêng tư) và
+  phòng thi công khai chưa tham gia. Phòng thi riêng tư chưa tham gia không được liệt kê.
+- `LIST_ROOMS|PRACTICE|cursor`: phòng luyện tập công khai và riêng tư.
+  Cả hai danh sách đều loại phòng mà sinh viên đang bị banned; joined=1 nếu active.
+- Cursor đầu tiên là 0. Tối đa 20 phòng/trang, mới nhất trước (room_id giảm dần).
 - Phản hồi: `OK|LIST_ROOMS|next_cursor|JSON_ARRAY` kèm LF.
 - next_cursor=0 nghĩa là hết; nếu khác 0, dùng làm cursor cho trang tiếp theo.
 - JSON được SQLite json_object() escape (cần SQLite có chức năng JSON), vì tên
@@ -120,24 +121,26 @@ nhận ID sinh viên từ client. Không cần sửa schema hiện tại.
 Ví dụ:
 
 ```text
-LIST_ROOMS|MY|0
+LIST_ROOMS|OFFICIAL|0
 OK|LIST_ROOMS|0|[{"room_id":1,"room_name":"Phòng LTM","type":"official","visibility":"private","teacher_name":"Giảng viên","joined":1}]
 ```
 
 ### Tham gia
 
 - `JOIN_ROOM_BY_CODE|code`: mã đúng 6 ký tự ASCII chữ/số, phân biệt hoa/thường.
-  Cho phép vào phòng thi thật bằng mã; luyện tập riêng tư cần có membership
-  active từ trước (giáo viên thêm). Có mã không tự vượt chính sách phòng riêng tư.
+  Tham gia được thi thật và luyện tập riêng tư nếu không bị banned.
+- `JOIN_ROOM_BY_CODE|code|expected_room_id`: dùng khi nhập mã từ một dòng đã chọn;
+  nếu mã thuộc phòng khác trả ROOM_CODE_MISMATCH.
 - `JOIN_ROOM|room_id`: chỉ cho tự tham gia phòng luyện tập công khai từ danh sách.
-- Thành công: `OK|JOIN_ROOM|room_id` kèm LF. Nếu đã active thì cũng trả thành công,
-  không thêm bản ghi trùng. Không ghi đè banned bằng INSERT OR REPLACE.
-- Chỉ lưu room_students. Không tự tạo attempts hay bắt đầu làm bài.
-- Sau thành công client chuyển sang danh mục MY, tải trang đầu để xem phòng.
-- Lỗi: `ERR|CODE` kèm LF; các mã gồm UNAUTHENTICATED, FORBIDDEN, INVALID_REQUEST,
-  INVALID_ROOM_CODE, ROOM_NOT_FOUND, ROOM_BANNED, ROOM_PRIVATE, ROOM_NOT_PUBLIC,
-  DATABASE_ERROR, RESPONSE_TOO_LARGE. Không tự retry khi timeout; tải lại MY để
-  kiểm tra vì lần gửi trước có thể đã được lưu.
+- Thành công: `OK|JOIN_ROOM|JSON_OBJECT` kèm LF. JSON gồm room_id, room_name, type.
+  Nếu đã active thì cũng trả thành công, không thêm trùng và không ghi đè banned.
+- Chỉ lưu room_students; không tạo attempts hoặc bắt đầu làm bài.
+- Client hiện thông báo và tải trang đầu của tab OFFICIAL/PRACTICE theo loại phòng.
+  Sinh viên bấm Vào phòng trên dòng đã tham gia để mở phòng chờ.
+- Lỗi: `ERR|CODE` kèm LF; gồm UNAUTHENTICATED, FORBIDDEN, INVALID_REQUEST,
+  INVALID_ROOM_CODE, ROOM_NOT_FOUND, ROOM_CODE_MISMATCH, ROOM_BANNED,
+  ROOM_NOT_PUBLIC, DATABASE_ERROR, RESPONSE_TOO_LARGE.
+  Không tự retry khi timeout; tải lại danh sách để kiểm tra kết quả trước khi gửi lại.
 
 ### Phân chia code
 
@@ -162,7 +165,7 @@ Chạy sử dụng: khởi động lại server bằng `make run-server`, sau đ
 `.venv/bin/python client/main.py`. DB mới nạp seed có sinh viên
 `sv.an20230001@sis.hust.edu.vn`, mật khẩu mẫu `password123`.
 
-## 5. Danh sách phòng giảng viên và phòng chờ chỉ đọc
+## 5. Danh sách phòng giảng viên và phòng chờ
 
 ```text
 LIST_TEACHER_ROOMS|cursor
@@ -174,6 +177,9 @@ OK|GET_ROOM_DETAILS|{...}
 Danh sách chỉ trả phòng do giảng viên đăng nhập quản lý, gồm mã chia sẻ và số kíp;
 20 phòng/trang, cursor=0 để bắt đầu hoặc kết thúc phân trang.
 Chi tiết phòng chỉ dành cho chủ phòng hoặc sinh viên có membership active.
+LIST_TEACHER_ROOMS dùng cùng phân trang như sinh viên: 20 phòng/trang, room_id giảm dần,
+cursor=0 bắt đầu, next_cursor=0 kết thúc; mã phòng chỉ trả cho chủ phòng.
+
 Phản hồi gồm room_id, room_name, type, visibility, teacher_name, can_manage
 (cờ chủ phòng), member_count, server_time và sessions. Mỗi session chứa tên kíp,
 ID/tên đề, môn, thời lượng, số câu, giờ mở/đóng và trạng thái đã lưu trong DB.
@@ -181,8 +187,74 @@ Không trả mã phòng qua chi tiết, ngân hàng đề, câu hỏi hay đáp 
 
 Phòng chờ polling mỗi 3 giây khi hiển thị, dừng khi rời trang hoặc mất quyền/mạng.
 Timestamp theo giờ địa phương server, định dạng YYYY-MM-DD HH:MM:SS.
-API này chỉ đọc: không tạo lịch, mở kíp hoặc tự đổi kíp sang completed.
+API không tạo lịch hay mở kíp. Server tự cập nhật kíp thi thật scheduled/running quá end_time
+sang completed qua vòng poll (khi rảnh tối đa khoảng 5 giây), và đồng bộ trước khi trả chi tiết phòng.
+Không đổi kíp cancelled; không tự nộp/chấm các lượt đang làm.
 Quản lý câu hỏi, ngân hàng đề và vòng đời kíp thuộc module của thành viên khác.
-Không tạo attempts hoặc nhận đề/làm bài trong luồng phòng chờ.
+Mỗi session trả thêm attempt=null hoặc {attempt_id,status} của chính sinh viên.
+Giảng viên không nhận lượt của sinh viên qua trường này. Nút Vào thi gọi START_ATTEMPT riêng.
 
 Lỗi thêm: ROOM_NOT_JOINED; phản hồi lỗi dùng ERR|CODE và kết thúc LF.
+
+## 6. Sinh viên vào ca và xem câu hỏi
+
+```text
+START_ATTEMPT|session_id
+OK|START_ATTEMPT|JSON_OBJECT
+```
+
+Server lấy student_id từ phiên TCP, kiểm tra sinh viên approved, membership active,
+đề published, ca running và giờ mở <= giờ server < giờ đóng. Không nhận student_id
+hoặc exam_id do client chọn thay ca. Lượt đã nộp/hủy/hết thời lượng bị từ chối.
+
+Lần đầu tạo attempts và chọn exams.question_count câu cùng môn của đề vào
+attempt_questions trong một transaction; thiếu câu hoặc phản hồi quá lớn thì rollback.
+Schema hiện chưa có exam_questions nên đây là chọn từ ngân hàng môn học, không phải
+bộ câu cố định riêng từng đề. Vào lại trả cùng ID câu và giờ bắt đầu, không bốc lại.
+Các bảng hiện giữ ID câu, chưa snapshot nội dung/lựa chọn bất biến.
+
+JSON gồm attempt_id, session_id, session_name, exam_title, server_time, deadline,
+questions. Mỗi câu có attempt_question_id, question_id, content, question_type,
+options (option_id, content) và saved_answer (option_ids, text) của chính sinh viên.
+Không trả is_correct hoặc đáp án đúng short_answer.
+Deadline là thời điểm sớm hơn giữa giờ đóng ca và giờ bắt đầu lượt + thời lượng đề.
+
+Client cho sinh viên chọn ca, bấm Vào thi hoặc nhấp đúp. Nút chỉ bật khi ca running
+và đang trong khung giờ server trả. Khi xem câu hỏi tạm dừng polling; quay lại phòng
+chờ thì tải lại trạng thái. Đáp án được lưu qua SAVE_ANSWER trước khi nộp bài.
+
+## 7. Lưu đáp án và nộp bài
+
+```text
+SAVE_ANSWER|attempt_question_id|{"option_ids":[1,2]}
+SAVE_ANSWER|attempt_question_id|{"text":"nội dung trả lời"}
+OK|SAVE_ANSWER|attempt_question_id
+SUBMIT_EXAM|attempt_id
+OK|SUBMIT_RESULT|score|correct_count|question_count
+```
+
+Một lựa chọn nhận tối đa một option_id; nhiều lựa chọn nhận một mảng ID không trùng.
+Mảng rỗng hoặc text rỗng xóa câu trả lời trước. Text tối đa 500 byte UTF-8.
+JSON được escape trước khi gửi để LF trong nội dung không phá khung bản tin TCP.
+Server xác minh chủ lượt thi, tài khoản approved, thành viên active, ca running và
+còn thời gian; sai quyền/thời gian trả ERR|ANSWER_NOT_ALLOWED. Option phải thuộc câu.
+Mỗi lần lưu thay thế nguyên câu trong transaction; lưu lại cùng payload không tạo trùng.
+Bảng answers cho phép nhiều dòng mỗi attempt_question_id để bộ chấm nhiều lựa chọn
+hiện có đọc được. Server tự chuyển bảng cũ khi khởi động, giữ dữ liệu đã lưu.
+Client gộp chỉnh sửa trong 500 ms, gửi tuần tự, giữ bản mới nếu sửa trong lúc gửi.
+Nộp bài phải chờ lưu hết; lỗi lưu thì chưa gửi SUBMIT_EXAM. Sau nộp khóa chỉnh sửa và quay lại phòng chờ; không tự hiển thị điểm.
+
+## 8. Xem kết quả đã nộp tại phòng chờ
+
+```text
+GET_ATTEMPT_RESULT|attempt_id
+OK|GET_ATTEMPT_RESULT|JSON_OBJECT
+```
+
+Chỉ tài khoản sinh viên approved, membership active và là chủ lượt submitted mới xem được.
+Lượt chưa nộp/không có quyền trả ERR|RESULT_NOT_AVAILABLE; không cần kíp còn running.
+JSON gồm attempt_id, session_name, exam_title, score, submit_at; không trả câu hỏi,
+đáp án đúng hoặc số câu đúng. UI hiện Xem kết quả theo ca được chọn có lượt submitted,
+đồng thời khóa Vào thi. Khi đang làm dở và còn trong giờ, nút là Tiếp tục làm bài.
+Đề đã bốc giữ ID câu trong attempt_questions và lựa chọn trong answers theo lượt;
+chưa có snapshot bất biến nội dung câu hỏi/đáp án của ngân hàng.

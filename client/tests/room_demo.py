@@ -162,26 +162,26 @@ def main():
                     if window.worker is not None:
                         return
                     if state["step"] == 0:
-                        window.name_input.setText("Phòng thi 'LTM' — test giao diện")
-                        window.create_button.click()
+                        window.form.name_input.setText("Phòng thi 'LTM' — test giao diện")
+                        window.form.create_button.click()
                     elif state["step"] == 1:
-                        assert len(window.code_output.text()) == 6
+                        assert len(window.form.code_output.text()) == 6
                         assert window.table.rowCount() == 1
-                        window.type_input.setCurrentIndex(1)
-                        window.visibility_input.setCurrentIndex(1)
-                        window.name_input.setText("Luyện tập Socket")
-                        window.create_button.click()
+                        window.form.type_input.setCurrentIndex(1)
+                        window.form.visibility_input.setCurrentIndex(1)
+                        window.form.name_input.setText("Luyện tập Socket")
+                        window.form.create_button.click()
                     elif state["step"] == 2:
                         assert window.table.rowCount() == 2
                         with sqlite3.connect(database) as db:
                             assert db.execute("SELECT type,visibility,managed_by FROM exam_rooms WHERE room_id=2").fetchone() == ("practice", "public", 1)
                         window.grab().save(str(Path(tempfile.gettempdir()) / "soictest-room-demo.png"))
-                        window.name_input.clear()
-                        window.create_button.click()
+                        window.form.name_input.clear()
+                        window.form.create_button.click()
                     else:
                         assert window.table.rowCount() == 2
-                        assert not window.code_output.text()
-                        assert "Tên phòng" in window.result_label.text()
+                        assert not window.form.code_output.text()
+                        assert "Tên phòng" in window.form.result_label.text()
                         timer.stop()
                         window.close()
                         print("PASS: giao diện -> client -> handler C -> SQLite; 2 phòng và tên rỗng")

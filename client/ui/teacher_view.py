@@ -11,6 +11,8 @@ from matplotlib.figure import Figure
 
 from ui.components.room_form import RoomForm
 from ui.components.teacher_rooms import TeacherRooms
+from ui.components.question_bank_panel import QuestionBankPanel
+from ui.components.exam_session_panel import ExamSessionPanel
 from workers.create_room_worker import CreateRoomWorker
 from workers.stats_worker import LoadRoomsStatsWorker, LoadRoomDetailWorker
 
@@ -19,7 +21,7 @@ class TeacherView(QWidget):
     def __init__(self, network, parent=None, auto_load=True):
         super().__init__(parent)
         self.network = network
-        self.worker = None
+        self.worker = None          # Giữ luồng phụ tạo phòng (None = chưa có yêu cầu nào đang chạy)
         self.rooms_worker = None
         self.detail_worker = None
         self.current_detail = None
@@ -50,17 +52,12 @@ class TeacherView(QWidget):
         scroll.setWidget(content)
         create_layout.addWidget(scroll, 1)
 
+        # ==================
+        # Khởi tạo form tạo phòng và nối "chuông báo" create_requested -> hàm _create_room
         self.form = RoomForm()
-        self.form.create_requested.connect(self._create_room)
+        self.form.create_requested.connect(self._create_room)  # Bấm nút "Tạo phòng" trong RoomForm -> chạy _create_room()
         content_layout.addWidget(self.form, alignment=Qt.AlignmentFlag.AlignHCenter)
         content_layout.addStretch()
-
-        self.name_input = self.form.name_input
-        self.type_input = self.form.type_input
-        self.visibility_input = self.form.visibility_input
-        self.create_button = self.form.create_button
-        self.result_label = self.form.result_label
-        self.code_output = self.form.code_output
 
         self.browser = TeacherRooms(network)
         self.tabs.addTab(self.browser, "Phòng của tôi")
@@ -68,7 +65,19 @@ class TeacherView(QWidget):
 
         self.tab_stats = self._build_stats_tab()
         self.tabs.addTab(self.tab_stats, "Thống kê & Xuất kết quả")
+        self.question_bank = QuestionBankPanel(network)
+        self.tabs.addTab(self.question_bank, "Ngân hàng câu hỏi")
+        self.exam_sessions = ExamSessionPanel(network)
+        self.tabs.addTab(self.exam_sessions, "Đề thi & Ca thi")
         self.tabs.currentChanged.connect(self._on_tab_changed)
+        # Chỉ nối điều hướng vào các widget/API sẵn có của hai tab.
+        self._pending_session_room = None
+        self._pending_stats_code = None
+        self._stats_waiting_worker = None
+        self.browser.create_session_requested.connect(self._navigate_create_session)
+        self.browser.room_stats_requested.connect(self._navigate_room_stats)
+        self.exam_sessions.cb_room.model().rowsInserted.connect(
+            lambda *_: QTimer.singleShot(0, self._select_session_room))
         if auto_load:
             QTimer.singleShot(0, self.browser.activate)
 
@@ -139,6 +148,12 @@ class TeacherView(QWidget):
             self.browser.deactivate()
         if index == 2 and self.room_combo.count() == 0:
             self._load_rooms_list()
+        if index == 3:
+            self.question_bank.activate()
+        else:
+            self.question_bank.deactivate()
+        if index == 4:
+            self.exam_sessions.activate()
 
     def _load_rooms_list(self):
         if self.network is None or self.rooms_worker is not None:
@@ -284,45 +299,99 @@ class TeacherView(QWidget):
             self.detail_worker.deleteLater()
             self.detail_worker = None
 
+    def _navigate_create_session(self, room_id):
+        """Mở tab của Hiển và chọn phòng bằng ID; giữ nguyên luồng tạo/mở kíp."""
+        self._pending_session_room = room_id
+        self.tabs.setCurrentWidget(self.exam_sessions)
+        self._select_session_room()
+        self.exam_sessions.txt_session_name.setFocus()
+
+    def _select_session_room(self):
+        """Chờ dropdown tải xong; không chọn theo tên vì tên phòng có thể trùng."""
+        if self._pending_session_room is None:
+            return
+        if self.tabs.currentWidget() is not self.exam_sessions:
+            self._pending_session_room = None
+            return
+        combo = self.exam_sessions.cb_room
+        index = combo.findData(self._pending_session_room)
+        if index >= 0:
+            combo.setCurrentIndex(index)
+            self._pending_session_room = None
+
+    def _navigate_room_stats(self, room_code):
+        """Đi đến thống kê của phòng; các hàm tải/chấm/xuất của Hiếu giữ nguyên."""
+        self._pending_stats_code = room_code
+        self.tabs.setCurrentWidget(self.tab_stats)
+        if self.rooms_worker is None:
+            self._load_rooms_list()
+        self._select_stats_room()
+
+    def _select_stats_room(self):
+        """Đợi yêu cầu cũ dọn xong rồi chọn phòng, tránh bỏ qua vì detail_worker bận."""
+        if self._pending_stats_code is None:
+            return
+        if self.tabs.currentWidget() is not self.tab_stats:
+            self._pending_stats_code = None
+            return
+        worker = self.rooms_worker or self.detail_worker
+        if worker is not None:
+            if self._stats_waiting_worker is not worker:
+                self._stats_waiting_worker = worker
+                worker.finished.connect(self._resume_stats_navigation)
+            # Worker có thể vừa phát finished trước khi nối signal điều hướng.
+            if worker.isFinished():
+                QTimer.singleShot(0, self._select_stats_room)
+            return
+        code = self._pending_stats_code
+        self._pending_stats_code = None
+        for index in range(self.room_combo.count()):
+            data = self.room_combo.itemData(index)
+            if data and data.get("room_code") == code:
+                # Đổi lựa chọn gọi đúng handler hiện có; dữ liệu vừa được tải lại ở trên.
+                if self.room_combo.currentIndex() == index:
+                    self._on_room_selected(index)
+                else:
+                    self.room_combo.setCurrentIndex(index)
+                return
+        QMessageBox.information(self, "Thống kê phòng", "Chưa tải được phòng này trong danh sách thống kê.")
+
+    def _resume_stats_navigation(self):
+        self._stats_waiting_worker = None
+        # Các callback dọn worker hiện có chạy xong trước lượt điều hướng tiếp theo.
+        QTimer.singleShot(0, self._select_stats_room)
+
     def _create_room(self):
+        """Chụp form và gửi yêu cầu tạo phòng ở luồng phụ."""
         if self.worker is not None:
             return
         if self.network is None:
-            self.result_label.setText("Chưa có kết nối mạng.")
+            self.form.show_result({"success": False, "message": "Chưa có kết nối mạng."})
             return
-        self.create_button.setEnabled(False)
-        self.result_label.setStyleSheet("color: #64748b; font-size: 13px;")
-        self.create_button.setText("Đang tạo phòng…")
-        self.result_label.setText("Đang gửi yêu cầu tạo phòng…")
-        self.code_output.clear()
-        self.worker = CreateRoomWorker(
-            self.network, self.name_input.text(), self.type_input.currentData(),
-            self.visibility_input.currentData(), self,
-        )
+        self._room_values = self.form.get_values()
+        self.form.set_busy(True)
+        self.worker = CreateRoomWorker(self.network, **self._room_values, parent=self)
         self.worker.completed.connect(self._show_result)
         self.worker.finished.connect(self._finish_request)
         self.worker.start()
 
     def _show_result(self, result):
-        if result.get("success"):
-            self.result_label.setStyleSheet("color: #166534; font-size: 13px;")
-            self.result_label.setText("Tạo phòng thành công. Sao chép mã để chia sẻ với sinh viên.")
-            self.code_output.setText(result["room_code"])
-        else:
-            self.result_label.setStyleSheet("color: #b91c1c; font-size: 13px;")
-            self.result_label.setText(result.get("message", "Tạo phòng thất bại."))
+        """Form lo hiển thị; view chỉ chuyển kết quả và cấu hình đã gửi."""
+        self.form.show_result(result, self._room_values)
 
     def _finish_request(self):
+        """Dọn worker rồi mở form và cập nhật danh sách phòng."""
         self.worker.deleteLater()
         self.worker = None
-        self.create_button.setEnabled(True)
-        self.create_button.setText("Tạo phòng")
+        self.form.set_busy(False)
         self.browser.reload_rooms()
 
     def wait_for_request(self):
         self.browser.wait_for_request()
+        self.question_bank.wait_for_request()
+        self.exam_sessions.wait_for_request()
         if self.worker is not None:
-            self.worker.wait()
+            self.worker.wait()  # Chờ luồng phụ tạo phòng chạy xong trước khi đóng view
         if self.rooms_worker is not None:
             self.rooms_worker.wait()
         if self.detail_worker is not None:

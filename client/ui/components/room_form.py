@@ -1,7 +1,7 @@
 """Form tạo phòng dùng lại được: chỉ chứa widget và phát sự kiện người dùng."""
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import QFrame, QVBoxLayout, QLabel, QComboBox
-from ui.components.custom_inputs import StyledLineEdit, PrimaryButton
+from PyQt6.QtWidgets import QFrame, QVBoxLayout, QLabel
+from ui.components.custom_inputs import StyledLineEdit, PrimaryButton, SquareComboBox
 
 
 class RoomForm(QFrame):
@@ -30,63 +30,45 @@ class RoomForm(QFrame):
         form = QVBoxLayout(self)  # Xếp widget từ trên xuống, không đặt tọa độ thủ công.
         form.setContentsMargins(28, 24, 28, 24)  # Khoảng đệm trái, trên, phải, dưới (pixel).
         form.setSpacing(14)  # Khoảng cách giữa các widget liền nhau.
-        # 1. Tiêu đề và mô tả chỉ hiển thị, không gửi dữ liệu đến server.
+        # 1. Tiêu đề chỉ hiển thị, không gửi dữ liệu đến server.
         title = QLabel("TẠO PHÒNG THI")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title.setStyleSheet("font-size: 25px; font-weight: bold; color: #1e3c72;")
         form.addWidget(title)
-        subtitle = QLabel("Thiết lập phòng thi và chia sẻ mã với sinh viên.")
-        subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        subtitle.setWordWrap(True)  # Tự xuống dòng khi câu dài hơn chiều rộng nhãn.
-        subtitle.setStyleSheet("color: #64748b; font-size: 13px; margin-bottom: 6px;")
-        form.addWidget(subtitle)
-
-        # 2. Widget lưu trong self để TeacherView lấy dữ liệu khi bấm nút.
+        # 2. Form giữ widget; view đọc dữ liệu qua get_values().
         form.addWidget(QLabel("Tên phòng"))
+
         self.name_input = StyledLineEdit("Ví dụ: Lập trình mạng — Giữa kỳ")
         self.name_input.setAccessibleName("Tên phòng")  # Tên cho công cụ hỗ trợ đọc màn hình.
+
         form.addWidget(self.name_input)
         form.addWidget(QLabel("Chế độ"))
-        self.type_input = QComboBox()  # currentText() là nhãn; currentData() là giá trị gửi server.
+
+        self.type_input = SquareComboBox()  # currentText() là nhãn; currentData() là giá trị gửi server.
         self.type_input.addItem("Thi thật", "official")  # Hiển thị tiếng Việt; dữ liệu gửi đi là official.
         self.type_input.addItem("Luyện tập", "practice")
+
         self.type_input.setAccessibleName("Chế độ")
         form.addWidget(self.type_input)
         form.addWidget(QLabel("Quyền hiển thị"))
-        self.visibility_input = QComboBox()
+
+        self.visibility_input = SquareComboBox()
         self.visibility_input.addItem("Riêng tư", "private")  # private là giá trị được schema SQLite chấp nhận.
         self.visibility_input.addItem("Công khai", "public")
+
         self.visibility_input.setAccessibleName("Quyền hiển thị")
         form.addWidget(self.visibility_input)
 
-        # Cùng padding, cỡ chữ và viền bo góc với combobox của RegisterForm.
-        for combo in (self.type_input, self.visibility_input):
-            combo.setCursor(Qt.CursorShape.PointingHandCursor)
-            combo.setStyleSheet("""
-                QComboBox {
-                    padding: 10px; font-size: 14px; color: #1f2937;
-                    border: 1px solid #dcdcdc; border-radius: 6px;
-                    background-color: #fafafa;
-                }
-                QComboBox:focus { border: 1px solid #1e3c72; }
-                QComboBox QAbstractItemView {
-                    background-color: #ffffff; color: #1f2937;
-                    selection-background-color: #1e3c72; selection-color: #ffffff;
-                }
-            """)
-        note = QLabel("Phòng thi thật chỉ dành cho sinh viên có mã hoặc được thêm vào. "
-                      "Đề thi và lịch tổ chức được cấu hình theo từng kíp thi.")
-        note.setWordWrap(True)
-        note.setStyleSheet("font-size: 12px; color: #64748b;")
-        form.addWidget(note)
         # 3. Dùng nút chung của đăng nhập/đăng ký; thêm riêng màu trạng thái bị khóa.
         self.create_button = PrimaryButton("Tạo phòng")
         self.create_button.setStyleSheet(self.create_button.styleSheet() + """
             QPushButton:disabled { background-color: #a7b6cd; color: #ffffff; }
         """)
+
         self.create_button.clicked.connect(self.create_requested.emit)  # Điểm bắt đầu luồng: bấm nút -> đọc form.
+
         form.addWidget(self.create_button)
-        # 4. View ghi thông báo và mã server trả về vào hai widget đầu ra này.
+        # 4. Form tự hiển thị kết quả do view chuyển vào show_result().
         self.result_label = QLabel("")
         self.result_label.setWordWrap(True)
         form.addWidget(self.result_label)
@@ -95,3 +77,47 @@ class RoomForm(QFrame):
         self.code_output.setReadOnly(True)  # Mã do server sinh; người dùng chỉ xem và sao chép.
         self.code_output.setAlignment(Qt.AlignmentFlag.AlignCenter)
         form.addWidget(self.code_output)
+
+        self.type_input.currentIndexChanged.connect(self._reset_result)
+        self.visibility_input.currentIndexChanged.connect(self._reset_result)
+        self._reset_result()
+
+    def _reset_result(self):
+        """Xóa kết quả cũ khi đổi cấu hình; luyện tập công khai không hiển thị ô mã."""
+        values = self.get_values()
+        public_practice = values["room_type"] == "practice" and values["visibility"] == "public"
+        # Đổi cấu hình thì xóa kết quả trước, tránh hiển thị mã của phòng đã tạo khác.
+        self.result_label.clear()
+        self.code_output.clear()
+        self.code_output.setVisible(not public_practice)
+
+    def get_values(self):
+        """Chụp dữ liệu form tại luồng UI; worker chỉ nhận các giá trị này."""
+        return {"name": self.name_input.text().strip(),
+                "room_type": self.type_input.currentData(),
+                "visibility": self.visibility_input.currentData()}
+
+    def set_busy(self, busy):
+        """Khóa/mở form và hiện trạng thái chờ; không thực hiện yêu cầu mạng."""
+        for field in (self.name_input, self.type_input, self.visibility_input, self.create_button):
+            field.setEnabled(not busy)
+        self.create_button.setText("Đang tạo phòng…" if busy else "Tạo phòng")
+        if busy:
+            self.code_output.clear()
+            self.result_label.setStyleSheet("color: #64748b; font-size: 13px;")
+            self.result_label.setText("Đang gửi yêu cầu tạo phòng…")
+
+    def show_result(self, result, values=None):
+        """Hiển thị theo cấu hình đã gửi, không đọc lại dropdown sau khi có phản hồi."""
+        success = bool(result.get("success"))
+        color = "#166534" if success else "#b91c1c"
+        self.result_label.setStyleSheet(f"color: {color}; font-size: 13px;")
+        if not success:
+            self.result_label.setText(result.get("message", "Tạo phòng thất bại."))
+            return
+        public_practice = values["room_type"] == "practice" and values["visibility"] == "public"
+        self.code_output.setVisible(not public_practice)
+        self.code_output.setText("" if public_practice else result["room_code"])
+        self.result_label.setText(
+            "Tạo phòng thành công. Sinh viên có thể tìm và tham gia trong danh sách phòng luyện tập công khai."
+            if public_practice else "Tạo phòng thành công. Sao chép mã để chia sẻ với sinh viên.")
