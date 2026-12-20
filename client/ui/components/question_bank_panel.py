@@ -1,16 +1,16 @@
-"""Giao diện Quản lý Ngân hàng câu hỏi & Phân loại độ khó dành cho Giảng viên.
+"""Giao diện Quản lý Ngân hàng câu hỏi & Cấu trúc Môn/Chương dành cho Giảng viên.
 
 Luồng phối hợp UI <-> Network:
     TeacherView (chọn tab Ngân hàng câu hỏi) -> QuestionBankPanel.activate()
-      -> QuestionBankWorker (luồng phụ) -> NetworkClient -> Server C (exam_manager.c)
-      -> nhận tín hiệu completed(dict) -> cập nhật bảng / mở QuestionEditorDialog.
+      -> tải song song Danh sách Môn (LIST_COURSES) & Danh sách Chương (LIST_MY_CHAPTERS)
+      -> chọn thẻ Môn học (ô vuông) -> chọn pill Chương -> lọc & thêm/sửa/xóa câu hỏi.
 """
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QRect, QSize, QPoint
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QFrame, QLabel, QComboBox, QLineEdit,
+    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLayout, QFrame, QLabel, QLineEdit,
     QPushButton, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
     QDialog, QTextEdit, QCheckBox, QButtonGroup, QStackedWidget, QMessageBox,
-    QScrollArea
+    QScrollArea, QInputDialog, QSizePolicy
 )
 from ui.theme import PRIMARY_BUTTON_STYLE, apply_theme
 from ui.components.clean_controls import CleanComboBox
@@ -32,15 +32,34 @@ PANEL_SCOPED_STYLE = """
 QWidget#questionBankPanel {
     background-color: #f7f9fa;
 }
-QFrame#qbFilterCard, QFrame#qbTableCard {
+QFrame#qbCard, QFrame#qbFilterCard, QFrame#qbTableCard {
     background-color: #ffffff;
     border: 1px solid #e2e8f0;
     border-radius: 12px;
+}
+QFrame#qbCourseCard {
+    background-color: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+}
+QFrame#qbCourseCard:hover {
+    background-color: #eff6ff;
+    border-color: #93c5fd;
+}
+QFrame#qbCourseCardActive {
+    background-color: #eff6ff;
+    border: 2px solid #1e3c72;
+    border-radius: 10px;
 }
 QLabel#qbFieldLabel {
     color: #475569;
     font-size: 12px;
     font-weight: 600;
+}
+QLabel#qbSectionLabel {
+    color: #1e3c72;
+    font-size: 14px;
+    font-weight: 700;
 }
 QWidget#questionBankPanel QComboBox,
 QDialog#questionDialog QComboBox {
@@ -66,6 +85,20 @@ QWidget#questionBankPanel QLineEdit {
     padding: 8px 12px;
     min-height: 20px;
     font-size: 13px;
+}
+QPushButton#qbSecondaryBtn {
+    background-color: #ffffff;
+    color: #1e3c72;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 8px 14px;
+    min-height: 20px;
+    font-size: 13px;
+    font-weight: 600;
+}
+QPushButton#qbSecondaryBtn:hover {
+    background-color: #eff6ff;
+    border-color: #93c5fd;
 }
 QPushButton#qbFilterBtn {
     background-color: #1e3c72;
@@ -99,6 +132,59 @@ QPushButton#qbResetBtn {
 QPushButton#qbResetBtn:hover {
     background-color: #e2e8f0;
     color: #1e3c72;
+}
+QPushButton#qbChapPillActive {
+    background-color: #1e3c72;
+    color: #ffffff;
+    border: 1px solid #1e3c72;
+    border-radius: 14px;
+    padding: 4px 12px;
+    min-height: 20px;
+    max-height: 28px;
+    font-size: 12px;
+    font-weight: 600;
+}
+QPushButton#qbChapPillIdle {
+    background-color: #f1f5f9;
+    color: #334155;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    padding: 4px 12px;
+    min-height: 20px;
+    max-height: 28px;
+    font-size: 12px;
+    font-weight: 600;
+}
+QPushButton#qbChapPillIdle:hover {
+    background-color: #e2e8f0;
+    color: #1e3c72;
+}
+QPushButton#qbMiniAssignBtn {
+    background-color: #ecfdf5;
+    color: #15803d;
+    border: 1px solid #bbf7d0;
+    border-radius: 5px;
+    padding: 2px 8px;
+    min-height: 18px;
+    max-height: 24px;
+    font-size: 11px;
+    font-weight: 600;
+}
+QPushButton#qbMiniAssignBtn:hover {
+    background-color: #dcfce7;
+}
+QPushButton#qbMiniDropBtn {
+    background-color: transparent;
+    color: #64748b;
+    border: none;
+    padding: 2px 6px;
+    min-height: 18px;
+    max-height: 22px;
+    font-size: 11px;
+    font-weight: 600;
+}
+QPushButton#qbMiniDropBtn:hover {
+    color: #b91c1c;
 }
 QPushButton#qbEditBtn {
     background-color: #eff6ff;
@@ -151,6 +237,69 @@ QTableWidget#qbTable::item {
 """
 
 
+class FlowLayout(QLayout):
+    """Layout tự động xuống dòng cho các thẻ/pill Chương khi hẹp ngang."""
+
+    def __init__(self, parent=None, margin: int = 0, spacing: int = 6):
+        super().__init__(parent)
+        self._items = []
+        self._spacing = spacing
+        self.setContentsMargins(margin, margin, margin, margin)
+
+    def addItem(self, item):
+        self._items.append(item)
+
+    def count(self) -> int:
+        return len(self._items)
+
+    def itemAt(self, index: int):
+        return self._items[index] if 0 <= index < len(self._items) else None
+
+    def takeAt(self, index: int):
+        return self._items.pop(index) if 0 <= index < len(self._items) else None
+
+    def expandingDirections(self):
+        return Qt.Orientation(0)
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        return self._do_layout(QRect(0, 0, width, 0), True)
+
+    def setGeometry(self, rect: QRect):
+        super().setGeometry(rect)
+        self._do_layout(rect, False)
+
+    def sizeHint(self) -> QSize:
+        return self.minimumSize()
+
+    def minimumSize(self) -> QSize:
+        size = QSize()
+        for item in self._items:
+            size = size.expandedTo(item.minimumSize())
+        m = self.contentsMargins()
+        return size + QSize(m.left() + m.right(), m.top() + m.bottom())
+
+    def _do_layout(self, rect: QRect, test_only: bool) -> int:
+        m = self.contentsMargins()
+        eff = rect.adjusted(m.left(), m.top(), -m.right(), -m.bottom())
+        x, y, line_h = eff.x(), eff.y(), 0
+        for item in self._items:
+            hint = item.sizeHint()
+            next_x = x + hint.width() + self._spacing
+            if line_h > 0 and next_x - self._spacing > eff.right():
+                x = eff.x()
+                y += line_h + self._spacing
+                next_x = x + hint.width() + self._spacing
+                line_h = 0
+            if not test_only:
+                item.setGeometry(QRect(QPoint(x, y), hint))
+            x = next_x
+            line_h = max(line_h, hint.height())
+        return y + line_h - rect.y() + m.bottom()
+
+
 class QuestionDetailDialog(QDialog):
     """Hộp thoại xem nhanh toàn bộ nội dung câu hỏi và đáp án (mở khi nhấp đúp dòng)."""
 
@@ -186,8 +335,10 @@ class QuestionDetailDialog(QDialog):
             f"Tác giả: {question['author_name']}"
         )
         meta.setWordWrap(True)
-        meta.setStyleSheet("color: #64748b; font-size: 13px; background: #ffffff; padding: 10px 12px; "
-                           "border: 1px solid #e2e8f0; border-radius: 8px;")
+        meta.setStyleSheet(
+            "color: #64748b; font-size: 13px; background: #ffffff; padding: 10px 12px; "
+            "border: 1px solid #e2e8f0; border-radius: 8px;"
+        )
         root.addWidget(meta)
 
         lbl_q = QLabel("Nội dung câu hỏi:")
@@ -197,8 +348,10 @@ class QuestionDetailDialog(QDialog):
         q_box = QLabel(question.get("content", ""))
         q_box.setTextFormat(Qt.TextFormat.PlainText)
         q_box.setWordWrap(True)
-        q_box.setStyleSheet("background: #ffffff; color: #1f2937; font-size: 14px; padding: 12px; "
-                            "border: 1px solid #e2e8f0; border-radius: 8px;")
+        q_box.setStyleSheet(
+            "background: #ffffff; color: #1f2937; font-size: 14px; padding: 12px; "
+            "border: 1px solid #e2e8f0; border-radius: 8px;"
+        )
         root.addWidget(q_box)
 
         lbl_a = QLabel("Đáp án:")
@@ -219,11 +372,15 @@ class QuestionDetailDialog(QDialog):
             lbl.setTextFormat(Qt.TextFormat.PlainText)
             lbl.setWordWrap(True)
             if is_ok:
-                lbl.setStyleSheet("background: #dcfce7; color: #166534; font-weight: 600; "
-                                  "padding: 8px 12px; border: 1px solid #bbf7d0; border-radius: 8px;")
+                lbl.setStyleSheet(
+                    "background: #dcfce7; color: #166534; font-weight: 600; "
+                    "padding: 8px 12px; border: 1px solid #bbf7d0; border-radius: 8px;"
+                )
             else:
-                lbl.setStyleSheet("background: #ffffff; color: #334155; padding: 8px 12px; "
-                                  "border: 1px solid #e2e8f0; border-radius: 8px;")
+                lbl.setStyleSheet(
+                    "background: #ffffff; color: #334155; padding: 8px 12px; "
+                    "border: 1px solid #e2e8f0; border-radius: 8px;"
+                )
             ans_lay.addWidget(lbl)
         ans_lay.addStretch()
         scroll.setWidget(ans_container)
@@ -249,15 +406,7 @@ class QuestionDetailDialog(QDialog):
 class QuestionEditorDialog(QDialog):
     """Hộp thoại Thêm mới hoặc Chỉnh sửa câu hỏi (hỗ trợ 3 dạng và 4 mức độ khó)."""
 
-    def __init__(self, chapters: list[dict], question: dict = None, parent=None):
-        """Khởi tạo form nhập câu hỏi và đáp án.
-
-        Args:
-            chapters: Danh sách chương học GV được dạy để đổ vào ComboBox chọn chương.
-            question: Dict chi tiết câu hỏi (nếu đang mở chế độ Sửa), hoặc None khi Thêm mới.
-            parent:   Widget cha (QuestionBankPanel).
-        Kết quả sau khi người dùng bấm Lưu hợp lệ sẽ nằm ở thuộc tính self.payload.
-        """
+    def __init__(self, chapters: list[dict], question: dict = None, default_chapter_id: int = 0, parent=None):
         super().__init__(parent)
         self.setObjectName("questionDialog")
         self.setWindowTitle("Sửa câu hỏi" if question else "Thêm câu hỏi mới")
@@ -269,13 +418,14 @@ class QuestionEditorDialog(QDialog):
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(10)
 
-        # Bước 1: Chọn Môn/Chương, Dạng câu hỏi và Mức độ khó
         lbl_chap = QLabel("Môn học / Chương")
         lbl_chap.setObjectName("qbFieldLabel")
         layout.addWidget(lbl_chap)
         self.cb_chapter = CleanComboBox()
         for ch in chapters:
             self.cb_chapter.addItem(f"{ch['course_name']} — {ch['chapter_title']}", ch["chapter_id"])
+        if default_chapter_id and (idx := self.cb_chapter.findData(default_chapter_id)) >= 0:
+            self.cb_chapter.setCurrentIndex(idx)
         layout.addWidget(self.cb_chapter)
 
         meta = QHBoxLayout()
@@ -285,7 +435,6 @@ class QuestionEditorDialog(QDialog):
             self.cb_type.addItem(v, k)
         for k, (v, _, _) in DIFF_META.items():
             self.cb_diff.addItem(v, k)
-        # Đổi dạng câu hỏi -> tự động đổi giao diện nhập đáp án (trắc nghiệm / điền từ)
         self.cb_type.currentIndexChanged.connect(self._on_type_changed)
         for lbl_txt, box in (("Dạng câu hỏi", self.cb_type), ("Độ khó", self.cb_diff)):
             col = QVBoxLayout()
@@ -297,7 +446,6 @@ class QuestionEditorDialog(QDialog):
             meta.addLayout(col, 1)
         layout.addLayout(meta)
 
-        # Bước 2: Ô nhập nội dung đề bài
         lbl_content = QLabel("Nội dung câu hỏi (không chứa ký tự |, ;, ~)")
         lbl_content.setObjectName("qbFieldLabel")
         layout.addWidget(lbl_content)
@@ -310,13 +458,11 @@ class QuestionEditorDialog(QDialog):
         )
         layout.addWidget(self.txt_content)
 
-        # Bước 3: QStackedWidget chứa 2 trang nhập đáp án tương ứng với dạng câu hỏi
         self.ans_stack = QStackedWidget()
-        self.ans_stack.addWidget(self._build_choice_page())  # Trang 0: Trắc nghiệm (single/multiple)
-        self.ans_stack.addWidget(self._build_short_page())   # Trang 1: Điền câu trả lời ngắn
+        self.ans_stack.addWidget(self._build_choice_page())
+        self.ans_stack.addWidget(self._build_short_page())
         layout.addWidget(self.ans_stack)
 
-        # Bước 4: Hàng nút Hủy / Lưu
         btns = QHBoxLayout()
         btns.setSpacing(8)
         btns.addStretch()
@@ -334,7 +480,6 @@ class QuestionEditorDialog(QDialog):
             self._on_type_changed()
 
     def _build_choice_page(self) -> QWidget:
-        """Tạo trang nhập 4 phương án trắc nghiệm kèm QCheckBox đánh dấu đáp án đúng."""
         page = QWidget()
         box = QVBoxLayout(page)
         box.setContentsMargins(0, 6, 0, 0)
@@ -342,7 +487,6 @@ class QuestionEditorDialog(QDialog):
         self.lbl_choice_hint = QLabel()
         self.lbl_choice_hint.setStyleSheet("font-weight: 600; color: #1e3c72;")
         box.addWidget(self.lbl_choice_hint)
-        # Dùng QButtonGroup để bật/tắt chế độ chọn duy nhất (exclusive) khi đổi giữa 1 và nhiều đáp án
         self.opt_group, self.opt_checks, self.opt_edits = QButtonGroup(self), [], []
         for i in range(4):
             row, chk, edt = QHBoxLayout(), QCheckBox("Đúng"), QLineEdit()
@@ -357,7 +501,6 @@ class QuestionEditorDialog(QDialog):
         return page
 
     def _build_short_page(self) -> QWidget:
-        """Tạo trang nhập danh sách đáp án chấp nhận (mỗi dòng 1 đáp án) cho short_answer."""
         page = QWidget()
         box = QVBoxLayout(page)
         box.setContentsMargins(0, 6, 0, 0)
@@ -376,7 +519,6 @@ class QuestionEditorDialog(QDialog):
         return page
 
     def _on_type_changed(self):
-        """Chuyển trang đáp án và chế độ chọn (1 đúng vs nhiều đúng) theo dạng câu hỏi đang chọn."""
         q_type = self.cb_type.currentData()
         if q_type == "short_answer":
             self.ans_stack.setCurrentIndex(1)
@@ -385,7 +527,6 @@ class QuestionEditorDialog(QDialog):
         is_single = (q_type == "single_choice")
         self.opt_group.setExclusive(is_single)
         self.lbl_choice_hint.setText("Đánh dấu đúng 1 phương án đúng:" if is_single else "Đánh dấu các phương án đúng:")
-        # Nếu chuyển từ nhiều đáp án sang 1 đáp án mà đang tick nhiều ô -> giữ ô đầu tiên
         if is_single:
             kept = False
             for chk in self.opt_checks:
@@ -394,7 +535,6 @@ class QuestionEditorDialog(QDialog):
                 kept = kept or chk.isChecked()
 
     def _fill_existing(self, q: dict):
-        """Điền sẵn dữ liệu của câu hỏi cũ vào form khi mở chế độ Sửa."""
         for combo, val in ((self.cb_chapter, q["chapter_id"]), (self.cb_type, q["question_type"]), (self.cb_diff, q["difficulty"])):
             if (idx := combo.findData(val)) >= 0:
                 combo.setCurrentIndex(idx)
@@ -409,7 +549,6 @@ class QuestionEditorDialog(QDialog):
                 self.opt_checks[i].setChecked(bool(ans.get("is_correct")))
 
     def _on_save(self):
-        """Kiểm tra hợp lệ dữ liệu trên form, đóng gói vào self.payload rồi đóng Dialog."""
         content = " ".join(self.txt_content.toPlainText().split())
         if self.cb_chapter.count() == 0 or len(content) < 3:
             QMessageBox.warning(self, "Thiếu thông tin", "Vui lòng chọn chương và nhập nội dung (>= 3 ký tự).")
@@ -437,40 +576,53 @@ class QuestionEditorDialog(QDialog):
 
 
 class QuestionBankPanel(QWidget):
-    """Tab Ngân hàng câu hỏi nhúng trong TeacherView (lọc, xem, thêm, sửa, xóa câu hỏi)."""
+    """Tab Ngân hàng câu hỏi nhúng trong TeacherView: chọn Môn (thẻ), chọn Chương (pill) và quản lý câu hỏi."""
 
     def __init__(self, network, parent=None):
-        """Dựng giao diện bộ lọc và bảng câu hỏi; chưa gọi mạng ngay để tránh gọi sai vai trò khi tab ẩn.
-
-        Args:
-            network: Đối tượng NetworkClient dùng chung trên phiên đăng nhập của Giảng viên.
-            parent:  Widget cha (TeacherView).
-        """
         super().__init__(parent)
-        self.network, self.worker, self.chapters, self.questions = network, None, [], []
-        self._reload_after_request = False
-        self._pending_edit_args = None
+        self.network = network
+        self.worker = None
+        self.courses = []
+        self.chapters = []
+        self.questions = []
+        self.selected_course_id = 0
+        self.selected_chapter_id = 0
+        self._pending_calls = []
         self.closing = False
+        self._cards_expanded = True
+
         self.setObjectName("questionBankPanel")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(PANEL_SCOPED_STYLE)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(18, 16, 18, 16)
-        root.setSpacing(12)
+        root.setContentsMargins(18, 14, 18, 14)
+        root.setSpacing(10)
 
-        # Bước 1: Thanh tiêu đề + mô tả ngắn + nút Thêm câu hỏi
+        # Bước 1: Thanh tiêu đề + nút Tạo môn mới / Thêm câu hỏi
         header = QHBoxLayout()
         title_box = QVBoxLayout()
         title_box.setSpacing(2)
         title = QLabel("NGÂN HÀNG CÂU HỎI")
         title.setStyleSheet("font-size: 22px; font-weight: bold; color: #1e3c72;")
-        subtitle = QLabel("Quản lý câu hỏi theo môn học, dạng bài và 4 mức độ khó.")
+        subtitle = QLabel("Chọn thẻ môn học và chương bên dưới để xem, lọc hoặc thêm câu hỏi mới.")
         subtitle.setStyleSheet("font-size: 13px; color: #64748b;")
         title_box.addWidget(title)
         title_box.addWidget(subtitle)
         header.addLayout(title_box)
         header.addStretch()
+
+        self.btn_new_course = QPushButton("+ Môn mới")
+        self.btn_new_course.setObjectName("qbSecondaryBtn")
+        self.btn_new_course.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_new_course.clicked.connect(self._create_course_dialog)
+        header.addWidget(self.btn_new_course)
+
+        self.btn_new_chapter = QPushButton("+ Chương mới")
+        self.btn_new_chapter.setObjectName("qbSecondaryBtn")
+        self.btn_new_chapter.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_new_chapter.clicked.connect(self._create_chapter_dialog)
+        header.addWidget(self.btn_new_chapter)
 
         self.btn_add = QPushButton("+ Thêm câu hỏi")
         self.btn_add.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -479,61 +631,88 @@ class QuestionBankPanel(QWidget):
         header.addWidget(self.btn_add)
         root.addLayout(header)
 
-        # Bước 2: Thẻ bộ lọc 2 hàng thoáng (tránh bóp chật ô tìm kiếm ở màn hình 960px)
+        # Bước 2: Thẻ Môn học (ô vuông) & Thanh Chương (pill) theo thiết kế trực quan
+        self.hierarchy_card = QFrame()
+        self.hierarchy_card.setObjectName("qbCard")
+        hbox = QVBoxLayout(self.hierarchy_card)
+        hbox.setContentsMargins(14, 10, 14, 10)
+        hbox.setSpacing(8)
+
+        htop = QHBoxLayout()
+        lbl_m = QLabel("Môn học (chọn để lọc hoặc nhận phụ trách)")
+        lbl_m.setObjectName("qbSectionLabel")
+        htop.addWidget(lbl_m)
+        htop.addStretch()
+        self.btn_toggle_cards = QPushButton("Thu gọn")
+        self.btn_toggle_cards.setObjectName("qbMiniDropBtn")
+        self.btn_toggle_cards.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_toggle_cards.clicked.connect(self._toggle_course_cards)
+        htop.addWidget(self.btn_toggle_cards)
+        hbox.addLayout(htop)
+
+        self.courses_wrap = QWidget()
+        self.courses_grid = QGridLayout(self.courses_wrap)
+        self.courses_grid.setContentsMargins(0, 0, 0, 0)
+        self.courses_grid.setSpacing(8)
+        hbox.addWidget(self.courses_wrap)
+
+        self.chapters_bar = QWidget()
+        self.chapters_lay = FlowLayout(self.chapters_bar, margin=0, spacing=6)
+        self.chapters_bar.setContentsMargins(0, 2, 0, 0)
+        self.chapters_bar.setVisible(False)
+        hbox.addWidget(self.chapters_bar)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        body = QWidget()
+        body.setObjectName("qbScrollBody")
+        body.setStyleSheet("QWidget#qbScrollBody { background: transparent; }")
+        body_lay = QVBoxLayout(body)
+        body_lay.setContentsMargins(0, 0, 4, 0)
+        body_lay.setSpacing(8)
+        body_lay.addWidget(self.hierarchy_card)
+
+        # Bước 3: Thanh lọc gọn trên 1 hàng (vì Môn & Chương đã có thẻ ở trên)
         filter_card = QFrame()
         filter_card.setObjectName("qbFilterCard")
-        fbox = QVBoxLayout(filter_card)
-        fbox.setContentsMargins(14, 12, 14, 12)
-        fbox.setSpacing(10)
+        frow = QHBoxLayout(filter_card)
+        frow.setContentsMargins(12, 8, 12, 8)
+        frow.setSpacing(10)
 
-        self.cb_course, self.cb_type, self.cb_diff = CleanComboBox(), CleanComboBox(), CleanComboBox()
-        self.cb_course.addItem("Tất cả môn học", 0)
-        self.cb_type.addItem("Tất cả dạng", "all")
+        self.cb_type, self.cb_diff = CleanComboBox(), CleanComboBox()
+        self.cb_type.addItem("Tất cả dạng bài", "all")
         self.cb_diff.addItem("Tất cả độ khó", "all")
         for k, v in TYPE_LABELS.items():
             self.cb_type.addItem(v, k)
         for k, (v, _, _) in DIFF_META.items():
             self.cb_diff.addItem(v, k)
-        for cb in (self.cb_course, self.cb_type, self.cb_diff):
-            cb.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.cb_type.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.cb_diff.setCursor(Qt.CursorShape.PointingHandCursor)
 
-        frow1 = QHBoxLayout()
-        frow1.setSpacing(12)
-        for label_text, widget, stretch in (
-            ("Môn học", self.cb_course, 2),
-            ("Dạng câu hỏi", self.cb_type, 2),
-            ("Độ khó", self.cb_diff, 1),
-        ):
-            col = QVBoxLayout()
-            col.setSpacing(4)
-            lbl = QLabel(label_text)
-            lbl.setObjectName("qbFieldLabel")
-            col.addWidget(lbl)
-            col.addWidget(widget)
-            frow1.addLayout(col, stretch)
-        fbox.addLayout(frow1)
-
-        frow2 = QHBoxLayout()
-        frow2.setSpacing(10)
         self.txt_search = QLineEdit()
         self.txt_search.setPlaceholderText("Tìm theo nội dung câu hỏi...")
         self.txt_search.returnPressed.connect(self.reload_questions)
+
         self.btn_filter = QPushButton("Lọc / Làm mới")
         self.btn_filter.setObjectName("qbFilterBtn")
-        self.btn_filter.setMinimumWidth(124)
+        self.btn_filter.setMinimumWidth(118)
         self.btn_filter.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_filter.clicked.connect(self.reload_questions)
+
         self.btn_reset = QPushButton("Đặt lại")
         self.btn_reset.setObjectName("qbResetBtn")
-        self.btn_reset.setMinimumWidth(86)
+        self.btn_reset.setMinimumWidth(82)
         self.btn_reset.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_reset.clicked.connect(self._reset_filters)
-        frow2.addWidget(self.txt_search, 1)
-        frow2.addWidget(self.btn_filter)
-        frow2.addWidget(self.btn_reset)
-        fbox.addLayout(frow2)
 
-        root.addWidget(filter_card)
+        frow.addWidget(self.cb_type, 2)
+        frow.addWidget(self.cb_diff, 1)
+        frow.addWidget(self.txt_search, 3)
+        frow.addWidget(self.btn_filter)
+        frow.addWidget(self.btn_reset)
+        body_lay.addWidget(filter_card)
 
         # Hàng trạng thái + mẹo sử dụng
         status_row = QHBoxLayout()
@@ -544,9 +723,9 @@ class QuestionBankPanel(QWidget):
         status_row.addWidget(self.lbl_status)
         status_row.addStretch()
         status_row.addWidget(lbl_tip)
-        root.addLayout(status_row)
+        body_lay.addLayout(status_row)
 
-        # Bước 3: Thẻ bảng câu hỏi (tỷ lệ cột hợp lý, không cắt badge hay nút)
+        # Bước 4: Bảng câu hỏi
         table_card = QFrame()
         table_card.setObjectName("qbTableCard")
         table_lay = QVBoxLayout(table_card)
@@ -558,7 +737,8 @@ class QuestionBankPanel(QWidget):
             ["ID", "Môn / Chương", "Nội dung câu hỏi", "Dạng", "Độ khó", "Tác giả", "Thao tác"]
         )
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(56)
+        self.table.verticalHeader().setDefaultSectionSize(62)
+        self.table.setMinimumHeight(250)
         self.table.setWordWrap(True)
         self.table.setShowGrid(False)
         self.table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -572,121 +752,277 @@ class QuestionBankPanel(QWidget):
         hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
         self.table.setColumnWidth(0, 42)
         hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
-        self.table.setColumnWidth(1, 162)
+        self.table.setColumnWidth(1, 165)
         hdr.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         hdr.setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(3, 126)
+        self.table.setColumnWidth(3, 128)
         hdr.setSectionResizeMode(4, QHeaderView.ResizeMode.Fixed)
         self.table.setColumnWidth(4, 118)
         hdr.setSectionResizeMode(5, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(5, 126)
+        self.table.setColumnWidth(5, 128)
         hdr.setSectionResizeMode(6, QHeaderView.ResizeMode.Fixed)
         self.table.setColumnWidth(6, 130)
 
         table_lay.addWidget(self.table)
-        root.addWidget(table_card, 1)
+        body_lay.addWidget(table_card, 1)
+        scroll.setWidget(body)
+        root.addWidget(scroll, 1)
+
+    def _toggle_course_cards(self):
+        self._cards_expanded = not self._cards_expanded
+        self.courses_wrap.setVisible(self._cards_expanded)
+        self.chapters_bar.setVisible(self._cards_expanded and self.selected_course_id > 0)
+        self.btn_toggle_cards.setText("Thu gọn" if self._cards_expanded else "Mở rộng thẻ môn")
 
     def activate(self):
-        """Được TeacherView gọi khi tab mở lên: nạp danh sách chương lần đầu rồi tải câu hỏi."""
-        if self.network is None:
+        """Được TeacherView gọi khi tab mở lên: nạp môn, chương rồi tải câu hỏi."""
+        if self.network is None or self.closing:
             return
-        if not self.chapters:
-            self._run_worker(self.network.list_my_chapters, callback=self._on_chapters_loaded)
-        else:
-            self.reload_questions()
+        self._enqueue(self.network.list_courses, (), self._on_courses_loaded)
+        self._enqueue(self.network.list_my_chapters, (), self._on_chapters_loaded)
+        self._enqueue_reload()
 
     def deactivate(self):
-        """Hook khi chuyển sang tab khác (giữ API đồng bộ với TeacherRooms)."""
         pass
 
     def _reset_filters(self):
-        """Đưa các bộ lọc về mặc định và tải lại toàn bộ câu hỏi."""
-        self.cb_course.setCurrentIndex(0)
+        self.selected_course_id = 0
+        self.selected_chapter_id = 0
         self.cb_type.setCurrentIndex(0)
         self.cb_diff.setCurrentIndex(0)
         self.txt_search.clear()
+        self._render_course_cards()
+        self._render_chapter_pills()
         self.reload_questions()
 
+    def _enqueue(self, fn, args, callback):
+        if self.network is None or self.closing:
+            return
+        if self.worker is not None:
+            self._pending_calls.append((fn, args, callback))
+            return
+        self._run_worker(fn, *args, callback=callback)
+
+    def _enqueue_reload(self):
+        self._enqueue(
+            self.network.list_questions,
+            (self.selected_course_id, self.cb_type.currentData() or "all",
+             self.cb_diff.currentData() or "all", self.txt_search.text().strip()),
+            self._on_questions_loaded,
+        )
+
     def reload_questions(self):
-        """Đọc giá trị bộ lọc hiện tại trên UI và gửi lệnh LIST_QUESTIONS qua worker nền."""
+        """Gửi lệnh LIST_QUESTIONS theo thẻ môn đang chọn và bộ lọc hiện tại."""
         if self.network is None or self.closing:
             return
         self.lbl_status.setStyleSheet("color: #64748b; font-size: 13px;")
         self.lbl_status.setText("Đang tải danh sách câu hỏi...")
-        self._run_worker(
-            self.network.list_questions,
-            self.cb_course.currentData() or 0,
-            self.cb_type.currentData() or "all",
-            self.cb_diff.currentData() or "all",
-            self.txt_search.text().strip(),
-            callback=self._on_questions_loaded,
-        )
+        self._enqueue_reload()
 
     def _run_worker(self, fn, *args, callback):
-        """Khởi chạy 1 yêu cầu mạng trên luồng phụ và khóa tạm các nút thao tác để tránh bấm trùng."""
-        if self.worker is not None:
+        if self.worker is not None or self.closing:
             return
-        self.btn_add.setEnabled(False)
-        self.btn_filter.setEnabled(False)
-        self.btn_reset.setEnabled(False)
+        for btn in (self.btn_add, self.btn_filter, self.btn_reset, self.btn_new_course, self.btn_new_chapter):
+            btn.setEnabled(False)
         self.worker = QuestionBankWorker(fn, *args, parent=self)
         self.worker.completed.connect(callback)
         self.worker.finished.connect(self._cleanup_worker)
         self.worker.start()
 
     def _cleanup_worker(self):
-        """Giải phóng QThread sau khi chạy xong và mở lại các nút điều khiển."""
         if self.worker is not None:
             self.worker.deleteLater()
             self.worker = None
-        self.btn_add.setEnabled(True)
-        self.btn_filter.setEnabled(True)
-        self.btn_reset.setEnabled(True)
-        # Quyết định tải tiếp / gửi sửa sau khi đã dọn worker, không nối finished trong callback kết quả.
-        if self._pending_edit_args is not None and not self.closing:
-            args = self._pending_edit_args
-            self._pending_edit_args = None
-            self._run_worker(self.network.update_question, *args, callback=self._on_mutation_done)
+        for btn in (self.btn_add, self.btn_filter, self.btn_reset, self.btn_new_course, self.btn_new_chapter):
+            btn.setEnabled(True)
+        if not self.closing and self._pending_calls:
+            fn, args, cb = self._pending_calls.pop(0)
+            self._run_worker(fn, *args, callback=cb)
+
+    def _on_courses_loaded(self, res: dict):
+        if not res.get("success"):
             return
-        reload_needed = self._reload_after_request
-        self._reload_after_request = False
-        if reload_needed and not self.closing:
-            self.reload_questions()
+        self.courses = res.get("courses", [])
+        if self.selected_course_id and not any(
+            c["course_id"] == self.selected_course_id and c["is_assigned"] for c in self.courses
+        ):
+            self.selected_course_id = 0
+            self.selected_chapter_id = 0
+        self._render_course_cards()
 
     def _on_chapters_loaded(self, res: dict):
-        """Đổ danh sách môn học vào ComboBox lọc, sau đó tự động tải tiếp danh sách câu hỏi."""
         if not res.get("success"):
             self.lbl_status.setText(res.get("message", "Không tải được danh sách môn học."))
             return
         self.chapters = res.get("chapters", [])
-        self.cb_course.blockSignals(True)
-        self.cb_course.clear()
-        self.cb_course.addItem("Tất cả môn học", 0)
-        seen = set()
-        for ch in self.chapters:
-            if ch["course_id"] not in seen:
-                seen.add(ch["course_id"])
-                self.cb_course.addItem(ch["course_name"], ch["course_id"])
-        self.cb_course.blockSignals(False)
-        # _cleanup_worker sẽ tải câu hỏi ngay sau khi yêu cầu tải chương kết thúc.
-        self._reload_after_request = True
+        self._render_chapter_pills()
+
+    def _clear_layout(self, layout):
+        while layout.count():
+            item = layout.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.setParent(None)
+                w.deleteLater()
+
+    def _render_course_cards(self):
+        """Vẽ dãy thẻ ô vuông cho Tất cả môn và từng Môn học trong hệ thống."""
+        self._clear_layout(self.courses_grid)
+        cols = 4
+        cards_data = [{"course_id": 0, "course_name": "Tất cả môn phụ trách",
+                       "is_assigned": True,
+                       "chapter_count": len(self.chapters),
+                       "question_count": sum(c["question_count"] for c in self.courses if c["is_assigned"])}]
+        cards_data.extend(self.courses)
+
+        for idx, c in enumerate(cards_data):
+            cid = c["course_id"]
+            is_active = (cid == self.selected_course_id)
+            card = QFrame()
+            card.setObjectName("qbCourseCardActive" if is_active else "qbCourseCard")
+            card.setCursor(Qt.CursorShape.PointingHandCursor)
+            card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            card.setMinimumWidth(0)
+            card.setMinimumHeight(58)
+            clay = QVBoxLayout(card)
+            clay.setContentsMargins(9, 7, 9, 7)
+            clay.setSpacing(2)
+
+            top = QHBoxLayout()
+            top.setSpacing(4)
+            lbl_name = QLabel(c["course_name"])
+            lbl_name.setWordWrap(True)
+            lbl_name.setStyleSheet(
+                f"font-size: 13px; font-weight: 700; color: {'#1e3c72' if c['is_assigned'] else '#64748b'};"
+            )
+            top.addWidget(lbl_name, 1)
+
+            if cid > 0 and c["is_assigned"]:
+                btn_drop = QPushButton("×")
+                btn_drop.setObjectName("qbMiniDropBtn")
+                btn_drop.setToolTip("Bỏ phụ trách môn này")
+                btn_drop.clicked.connect(lambda _=False, target=cid: self._toggle_course(target, False))
+                top.addWidget(btn_drop, 0, Qt.AlignmentFlag.AlignTop)
+            clay.addLayout(top)
+
+            bot = QHBoxLayout()
+            bot.setSpacing(6)
+            lbl_meta = QLabel(f"{c['chapter_count']} chương • {c['question_count']} câu")
+            lbl_meta.setStyleSheet("font-size: 11px; color: #64748b;")
+            bot.addWidget(lbl_meta, 1)
+            if cid > 0 and not c["is_assigned"]:
+                btn_take = QPushButton("+ Nhận dạy")
+                btn_take.setObjectName("qbMiniAssignBtn")
+                btn_take.setCursor(Qt.CursorShape.PointingHandCursor)
+                btn_take.clicked.connect(lambda _=False, target=cid: self._toggle_course(target, True))
+                bot.addWidget(btn_take)
+            clay.addLayout(bot)
+
+            if c["is_assigned"]:
+                card.mousePressEvent = lambda event, target=cid: (
+                    self._select_course(target) if event.button() == Qt.MouseButton.LeftButton else None
+                )
+            self.courses_grid.addWidget(card, idx // cols, idx % cols)
+
+    def _render_chapter_pills(self):
+        """Vẽ dãy pill chọn Chương khi đã chọn một Môn học cụ thể."""
+        self._clear_layout(self.chapters_lay)
+        if not self._cards_expanded or self.selected_course_id <= 0:
+            self.chapters_bar.setVisible(False)
+            return
+        self.chapters_bar.setVisible(True)
+
+        lbl = QLabel("Chương:")
+        lbl.setObjectName("qbFieldLabel")
+        self.chapters_lay.addWidget(lbl)
+
+        course_chaps = [ch for ch in self.chapters if ch["course_id"] == self.selected_course_id]
+        items = [{"chapter_id": 0, "chapter_title": f"Tất cả ({len(course_chaps)} chương)"}] + course_chaps
+        for ch in items:
+            chid = ch["chapter_id"]
+            btn = QPushButton(ch["chapter_title"].replace("&", "&&"))
+            btn.setObjectName("qbChapPillActive" if chid == self.selected_chapter_id else "qbChapPillIdle")
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.clicked.connect(lambda _=False, target=chid: self._select_chapter(target))
+            self.chapters_lay.addWidget(btn)
+
+    def _select_course(self, course_id: int):
+        self.selected_course_id = course_id
+        self.selected_chapter_id = 0
+        self._render_course_cards()
+        self._render_chapter_pills()
+        self.reload_questions()
+
+    def _select_chapter(self, chapter_id: int):
+        self.selected_chapter_id = chapter_id
+        self._render_chapter_pills()
+        self._render_table()
+
+    def _toggle_course(self, course_id: int, assign: bool):
+        self._enqueue(self.network.toggle_teacher_course, (course_id, assign), self._on_structure_changed)
+
+    def _create_course_dialog(self):
+        if self.network is None:
+            return
+        name, ok = QInputDialog.getText(self, "Tạo môn học mới", "Tên môn học (VD: IT4409 - Công nghệ Web):")
+        if ok and name.strip():
+            self._enqueue(self.network.create_course, (name.strip(),), self._on_structure_changed)
+
+    def _create_chapter_dialog(self):
+        if self.network is None:
+            return
+        assigned = [c for c in self.courses if c["is_assigned"]]
+        if not assigned:
+            QMessageBox.information(self, "Chưa có môn phụ trách", "Hãy tạo mới hoặc bấm '+ Nhận dạy' ở một thẻ môn học trước.")
+            return
+        target_cid = self.selected_course_id
+        if target_cid <= 0:
+            items = [f"{c['course_id']} - {c['course_name']}" for c in assigned]
+            choice, ok = QInputDialog.getItem(self, "Chọn môn học", "Thêm chương vào môn:", items, 0, False)
+            if not ok:
+                return
+            target_cid = int(choice.split(" - ", 1)[0])
+        title, ok = QInputDialog.getText(self, "Thêm chương mới", "Tên chương học (VD: Chương 1: Giới thiệu):")
+        if ok and title.strip():
+            self._enqueue(self.network.create_chapter, (target_cid, title.strip()), self._on_structure_changed)
+
+    def _on_structure_changed(self, res: dict):
+        if not res.get("success"):
+            QMessageBox.warning(self, "Không thành công", res.get("message", "Thao tác thất bại."))
+            return
+        self.lbl_status.setStyleSheet("color: #166534; font-size: 13px; font-weight: 600;")
+        self.lbl_status.setText(res.get("message", "Đã cập nhật môn/chương."))
+        if "course_id" in res and res.get("assigned", True):
+            self.selected_course_id = res["course_id"]
+            self.selected_chapter_id = 0
+        self.activate()
 
     def _on_questions_loaded(self, res: dict):
-        """Nhận danh sách câu hỏi từ Server và gọi _render_table() hiển thị lên bảng."""
         if not res.get("success"):
             self.lbl_status.setStyleSheet("color: #b91c1c; font-size: 13px;")
             self.lbl_status.setText(res.get("message", "Không tải được câu hỏi."))
             return
         self.questions = res.get("questions", [])
-        self.lbl_status.setStyleSheet("color: #166534; font-size: 13px; font-weight: 600;")
-        self.lbl_status.setText(f"Tìm thấy {len(self.questions)} câu hỏi.")
         self._render_table()
 
+    def _visible_questions(self) -> list[dict]:
+        if self.selected_chapter_id <= 0:
+            return self.questions
+        target_title = next(
+            (ch["chapter_title"] for ch in self.chapters if ch["chapter_id"] == self.selected_chapter_id),
+            None,
+        )
+        if not target_title:
+            return self.questions
+        return [q for q in self.questions if q["chapter_title"] == target_title]
+
     def _render_table(self):
-        """Vẽ lại từng dòng câu hỏi, badge màu theo độ khó và nút Sửa/Xóa vừa vặn không bị cắt."""
+        rows = self._visible_questions()
+        self.lbl_status.setStyleSheet("color: #166534; font-size: 13px; font-weight: 600;")
+        self.lbl_status.setText(f"Tìm thấy {len(rows)} câu hỏi.")
         self.table.setRowCount(0)
-        self.table.setRowCount(len(self.questions))
-        for row, q in enumerate(self.questions):
+        self.table.setRowCount(len(rows))
+        for row, q in enumerate(rows):
             id_item = QTableWidgetItem(str(q["question_id"]))
             id_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             self.table.setItem(row, 0, id_item)
@@ -709,7 +1045,6 @@ class QuestionBankPanel(QWidget):
             author_item.setToolTip(q["author_name"])
             self.table.setItem(row, 5, author_item)
 
-            # Badge màu phân biệt 4 mức độ khó (đặt min-width để không bị cắt chữ)
             d_txt, fg, bg = DIFF_META.get(q["difficulty"], (q["difficulty"], "#334155", "#f1f5f9"))
             badge = QLabel(d_txt)
             badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -724,7 +1059,6 @@ class QuestionBankPanel(QWidget):
             bl.addWidget(badge, alignment=Qt.AlignmentFlag.AlignCenter)
             self.table.setCellWidget(row, 4, bwrap)
 
-            # Nút Sửa / Xóa kích thước gọn chuẩn bảng
             awrap = QWidget()
             al = QHBoxLayout(awrap)
             al.setContentsMargins(6, 6, 6, 6)
@@ -742,8 +1076,8 @@ class QuestionBankPanel(QWidget):
                 btn_e.setToolTip(tip)
                 btn_d.setToolTip(tip)
             btn_e.clicked.connect(
-                lambda _=False, qid=q["question_id"]: self._run_worker(
-                    self.network.get_question, qid, callback=self._on_detail_for_edit
+                lambda _=False, qid=q["question_id"]: self._enqueue(
+                    self.network.get_question, (qid,), self._on_detail_for_edit
                 )
             )
             btn_d.clicked.connect(lambda _=False, qid=q["question_id"]: self._confirm_delete(qid))
@@ -751,20 +1085,17 @@ class QuestionBankPanel(QWidget):
             al.addWidget(btn_d)
             self.table.setCellWidget(row, 6, awrap)
 
-        self.table.resizeRowsToContents()
-        for row in range(len(self.questions)):
-            if self.table.rowHeight(row) < 56:
-                self.table.setRowHeight(row, 56)
+        for row in range(len(rows)):
+            self.table.setRowHeight(row, 62)
 
     def _on_row_double_clicked(self, row: int, _col: int):
-        """Nhấp đúp vào dòng bất kỳ để tải chi tiết và mở hộp thoại xem đầy đủ."""
-        if not 0 <= row < len(self.questions) or self.network is None:
+        rows = self._visible_questions()
+        if not 0 <= row < len(rows) or self.network is None:
             return
-        qid = self.questions[row]["question_id"]
-        self._run_worker(self.network.get_question, qid, callback=self._on_detail_for_preview)
+        qid = rows[row]["question_id"]
+        self._enqueue(self.network.get_question, (qid,), self._on_detail_for_preview)
 
     def _on_detail_for_preview(self, res: dict):
-        """Hiển thị hộp thoại xem chi tiết; nếu GV bấm Chỉnh sửa thì mở QuestionEditorDialog."""
         if not res.get("success"):
             QMessageBox.warning(self, "Lỗi", res.get("message", "Không tải được chi tiết câu hỏi."))
             return
@@ -775,56 +1106,59 @@ class QuestionBankPanel(QWidget):
             self._open_edit_dialog(q)
 
     def _open_create_dialog(self):
-        """Mở hộp thoại thêm mới câu hỏi và gửi CREATE_QUESTION nếu người dùng bấm Lưu."""
         if not self.chapters:
-            QMessageBox.information(self, "Thông báo", "Chưa có chương học để thêm câu hỏi.")
+            QMessageBox.information(
+                self, "Chưa có chương học",
+                "Hãy tạo môn học hoặc bấm '+ Chương mới' để thêm chương trước khi tạo câu hỏi."
+            )
             return
-        dlg = QuestionEditorDialog(self.chapters, parent=self)
+        default_ch = self.selected_chapter_id
+        if not default_ch and self.selected_course_id > 0:
+            match = next((ch["chapter_id"] for ch in self.chapters if ch["course_id"] == self.selected_course_id), 0)
+            default_ch = match
+        dlg = QuestionEditorDialog(self.chapters, default_chapter_id=default_ch, parent=self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             p = dlg.payload
-            self._run_worker(
+            self._enqueue(
                 self.network.create_question,
-                p["chapter_id"], p["question_type"], p["difficulty"], p["content"], p["answers"],
-                callback=self._on_mutation_done,
+                (p["chapter_id"], p["question_type"], p["difficulty"], p["content"], p["answers"]),
+                self._on_mutation_done,
             )
 
     def _on_detail_for_edit(self, res: dict):
-        """Nhận chi tiết câu hỏi từ GET_QUESTION và mở hộp thoại Sửa."""
         if not res.get("success"):
             QMessageBox.warning(self, "Lỗi", res.get("message", "Không tải được chi tiết câu hỏi."))
             return
         self._open_edit_dialog(res["question"])
 
     def _open_edit_dialog(self, q: dict):
-        """Mở hộp thoại Sửa với dữ liệu câu hỏi đã tải, sau đó gửi UPDATE_QUESTION."""
         dlg = QuestionEditorDialog(self.chapters, question=q, parent=self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             p = dlg.payload
-            args = (q["question_id"], p["chapter_id"], p["question_type"], p["difficulty"], p["content"], p["answers"])
-            if self.worker is not None:
-                self._pending_edit_args = args
-            else:
-                self._run_worker(self.network.update_question, *args, callback=self._on_mutation_done)
+            self._enqueue(
+                self.network.update_question,
+                (q["question_id"], p["chapter_id"], p["question_type"], p["difficulty"], p["content"], p["answers"]),
+                self._on_mutation_done,
+            )
 
     def _confirm_delete(self, qid: int):
-        """Hỏi xác nhận trước khi gửi lệnh DELETE_QUESTION."""
         if QMessageBox.question(
             self, "Xác nhận xóa", f"Bạn có chắc muốn xóa câu hỏi #{qid}?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         ) == QMessageBox.StandardButton.Yes:
-            self._run_worker(self.network.delete_question, qid, callback=self._on_mutation_done)
+            self._enqueue(self.network.delete_question, (qid,), self._on_mutation_done)
 
     def _on_mutation_done(self, res: dict):
-        """Xử lý kết quả sau khi Thêm / Sửa / Xóa: báo thành công và tự tải lại bảng."""
         if not res.get("success"):
             QMessageBox.warning(self, "Không thành công", res.get("message", "Thao tác thất bại."))
             return
         self.lbl_status.setStyleSheet("color: #166534; font-size: 13px; font-weight: 600;")
         self.lbl_status.setText(res.get("message", "Thao tác thành công."))
-        self._reload_after_request = True
+        self._enqueue(self.network.list_courses, (), self._on_courses_loaded)
+        self._enqueue_reload()
 
     def wait_for_request(self):
-        """Chờ worker nền kết thúc an toàn trước khi đóng cửa sổ TeacherView."""
         self.closing = True
+        self._pending_calls.clear()
         if self.worker is not None:
             self.worker.wait()
