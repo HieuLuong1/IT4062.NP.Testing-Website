@@ -92,7 +92,15 @@ Chỉ giữ style riêng cho trạng thái nghiệp vụ (thành công/cảnh b�
 ## Điều hướng từ phòng chờ giảng viên
 
 - Tạo kíp thi mở tab Đề thi & Ca thi và chọn sẵn phòng bằng room_id sau khi dropdown tải xong.
-- Xem kết quả trên mỗi dòng kíp mở tab Thống kê & Xuất kết quả theo room_code của phòng.
-  Tab thống kê hiện vẫn hiển thị các kíp của cả phòng, chưa lọc riêng kíp vừa nhấn.
+- Nút Thống kê cạnh Tạo kíp thi mở tab Thống kê & Xuất kết quả theo room_code của phòng.
+  Từng dòng kíp của giảng viên chỉ giữ nút Theo dõi; thống kê hiển thị các kíp của cả phòng.
 - Các signal đi từ RoomLobby qua TeacherRooms tới TeacherView; không tạo thêm API,
   không sửa ExamSessionPanel hoặc các hàm thống kê/xuất kết quả hiện có.
+
+## Theo dõi kíp thi
+
+Giảng viên bấm Theo dõi ở dòng kíp trong phòng chờ để mở SessionMonitor.
+Trang chỉ hiển thị lượt đang làm của kíp đó, tự tải lại mỗi 3 giây, có phân trang.
+Đếm số câu đã trả lời từ dữ liệu đã lưu, không đếm số lựa chọn. Lượt hết hạn
+hiện Hết giờ; lượt đã nộp rời danh sách theo dõi và vẫn có ở thống kê.
+Không phân công sinh viên vào kíp, không theo dõi online và không sửa module chấm/tạo kíp.

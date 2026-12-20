@@ -17,6 +17,8 @@ class RoomLobbyWorker(QThread):
                 result = self.network.list_teacher_rooms(*self.arguments)
             elif self.action == "details":
                 result = self.network.get_room_details(*self.arguments)
+            elif self.action == "progress":
+                result = self.network.get_session_progress(*self.arguments)
             elif self.action == "start_attempt":
                 result = self.network.start_attempt(*self.arguments)
             elif self.action == "result":
