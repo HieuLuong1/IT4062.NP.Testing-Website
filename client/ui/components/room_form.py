@@ -1,7 +1,9 @@
 """Form tạo phòng dùng lại được: chỉ chứa widget và phát sự kiện người dùng."""
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import QFrame, QVBoxLayout, QLabel
-from ui.components.custom_inputs import StyledLineEdit, PrimaryButton, SquareComboBox
+from PyQt6.QtWidgets import QFrame, QVBoxLayout, QHBoxLayout, QLabel
+from ui.components.custom_inputs import StyledLineEdit, PrimaryButton
+from ui.components.clean_controls import CleanComboBox
+from ui.components.room_appearance import apply_room_theme
 
 
 class RoomForm(QFrame):
@@ -11,73 +13,58 @@ class RoomForm(QFrame):
     create_requested = pyqtSignal()  # View/controller nhận tín hiệu rồi gọi phần mạng.
 
     def __init__(self, parent=None):
-        """Dựng form theo thứ tự: tiêu đề, tên, chế độ, quyền, nút, kết quả.
-
-        Args:
-            parent: Widget cha; Qt quản lý vòng đời các widget con.
-        Returns:
-            None. Các widget được giữ trong self để view đọc/cập nhật."""
-        super().__init__(parent)  # Khởi tạo QFrame; Qt quản lý form trong cây widget của parent.
-        # QSS giống CSS: selector #roomForm áp dụng cho khung mang objectName này.
-        # QLabel là nhãn; QLineEdit là ô nhập. Các giá trị bên dưới chỉ đổi cách vẽ.
-        self.setStyleSheet("""
-            QFrame#roomForm { background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; }
-            QFrame#roomForm QLabel { color: #334155; font-size: 13px; }
-            QFrame#roomForm QLineEdit { color: #1f2937; }
-        """)
-        self.setObjectName("roomForm")  # Tên đối tượng để QSS chọn đúng khung.
-        self.setFixedWidth(440)  # Giữ chiều rộng form ổn định; trang ngoài lo cuộn khi thiếu chỗ.
-        form = QVBoxLayout(self)  # Xếp widget từ trên xuống, không đặt tọa độ thủ công.
-        form.setContentsMargins(28, 24, 28, 24)  # Khoảng đệm trái, trên, phải, dưới (pixel).
-        form.setSpacing(14)  # Khoảng cách giữa các widget liền nhau.
-        # 1. Tiêu đề chỉ hiển thị, không gửi dữ liệu đến server.
+        """Card cấu hình theo các panel của Hiển; chỉ dựng form và phát tín hiệu."""
+        super().__init__(parent)
+        self.setObjectName("roomForm")
+        apply_room_theme(self)
+        form = QVBoxLayout(self)
+        form.setContentsMargins(20, 18, 20, 18)
+        form.setSpacing(16)
         title = QLabel("TẠO PHÒNG THI")
-        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        title.setStyleSheet("font-size: 25px; font-weight: bold; color: #1e3c72;")
+        title.setStyleSheet("font-size: 22px; font-weight: bold; color: #1e3c72;")
         form.addWidget(title)
-        # 2. Form giữ widget; view đọc dữ liệu qua get_values().
-        form.addWidget(QLabel("Tên phòng"))
-
+        name_label = QLabel("Tên phòng")
+        name_label.setObjectName("roomFieldLabel")
+        form.addWidget(name_label)
         self.name_input = StyledLineEdit("Ví dụ: Lập trình mạng — Giữa kỳ")
-        self.name_input.setAccessibleName("Tên phòng")  # Tên cho công cụ hỗ trợ đọc màn hình.
-
+        self.name_input.setStyleSheet("")
+        self.name_input.setAccessibleName("Tên phòng")
         form.addWidget(self.name_input)
-        form.addWidget(QLabel("Chế độ"))
-
-        self.type_input = SquareComboBox()  # currentText() là nhãn; currentData() là giá trị gửi server.
-        self.type_input.addItem("Thi thật", "official")  # Hiển thị tiếng Việt; dữ liệu gửi đi là official.
+        self.type_input = CleanComboBox()
+        self.type_input.addItem("Thi thật", "official")
         self.type_input.addItem("Luyện tập", "practice")
-
         self.type_input.setAccessibleName("Chế độ")
-        form.addWidget(self.type_input)
-        form.addWidget(QLabel("Quyền hiển thị"))
-
-        self.visibility_input = SquareComboBox()
-        self.visibility_input.addItem("Riêng tư", "private")  # private là giá trị được schema SQLite chấp nhận.
+        self.visibility_input = CleanComboBox()
+        self.visibility_input.addItem("Riêng tư", "private")
         self.visibility_input.addItem("Công khai", "public")
-
         self.visibility_input.setAccessibleName("Quyền hiển thị")
-        form.addWidget(self.visibility_input)
-
-        # 3. Dùng nút chung của đăng nhập/đăng ký; thêm riêng màu trạng thái bị khóa.
+        fields = QHBoxLayout()
+        fields.setSpacing(16)
+        for caption, control in (("Chế độ", self.type_input), ("Quyền hiển thị", self.visibility_input)):
+            column = QVBoxLayout()
+            column.setSpacing(6)
+            label = QLabel(caption)
+            label.setObjectName("roomFieldLabel")
+            control.setCursor(Qt.CursorShape.PointingHandCursor)
+            column.addWidget(label)
+            column.addWidget(control)
+            fields.addLayout(column, 1)
+        form.addLayout(fields)
+        actions = QHBoxLayout()
+        actions.addStretch()
         self.create_button = PrimaryButton("Tạo phòng")
-        self.create_button.setStyleSheet(self.create_button.styleSheet() + """
-            QPushButton:disabled { background-color: #a7b6cd; color: #ffffff; }
-        """)
-
-        self.create_button.clicked.connect(self.create_requested.emit)  # Điểm bắt đầu luồng: bấm nút -> đọc form.
-
-        form.addWidget(self.create_button)
-        # 4. Form tự hiển thị kết quả do view chuyển vào show_result().
-        self.result_label = QLabel("")
+        self.create_button.clicked.connect(self.create_requested.emit)
+        actions.addWidget(self.create_button)
+        form.addLayout(actions)
+        self.result_label = QLabel()
         self.result_label.setWordWrap(True)
         form.addWidget(self.result_label)
         self.code_output = StyledLineEdit("Mã phòng sẽ hiển thị sau khi tạo")
+        self.code_output.setStyleSheet("")
         self.code_output.setAccessibleName("Mã phòng")
-        self.code_output.setReadOnly(True)  # Mã do server sinh; người dùng chỉ xem và sao chép.
+        self.code_output.setReadOnly(True)
         self.code_output.setAlignment(Qt.AlignmentFlag.AlignCenter)
         form.addWidget(self.code_output)
-
         self.type_input.currentIndexChanged.connect(self._reset_result)
         self.visibility_input.currentIndexChanged.connect(self._reset_result)
         self._reset_result()

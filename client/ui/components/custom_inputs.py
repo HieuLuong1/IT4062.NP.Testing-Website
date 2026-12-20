@@ -30,8 +30,14 @@ class TableActionButton(PrimaryButton):
         self._button_style = QStyleFactory.create("Fusion")
         self._button_style.setParent(self)
         self.setStyle(self._button_style)
-        self.setStyleSheet(PRIMARY_BUTTON_STYLE.replace(
-            "padding: 10px 16px", "padding: 4px 12px").replace("min-height: 18px", "min-height: 0px"))
+        self.setStyleSheet("""
+            QPushButton { background: #eff6ff; color: #1e3c72; border: 1px solid #bfdbfe;
+                border-radius: 5px; padding: 4px 10px; min-height: 0; font-size: 12px; font-weight: 600; }
+            QPushButton:hover { background: #dbeafe; border-color: #93c5fd; }
+            QPushButton:pressed { background: #bfdbfe; }
+            QPushButton:focus { border-color: #1e3c72; }
+            QPushButton:disabled { background: #f1f5f9; color: #94a3b8; border-color: #e2e8f0; }
+        """)
         self.ensurePolished()
         metrics = self.fontMetrics()
         # Tính cả ascent/descent để giữ trọn nét dưới của g, p, y và dấu tiếng Việt.

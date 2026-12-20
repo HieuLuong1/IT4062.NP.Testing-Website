@@ -3,13 +3,13 @@
 Luồng: component phát signal -> worker -> TCP -> handler C -> SQLite.
 Tham gia phòng chỉ tạo thành viên room_students, chưa bắt đầu làm bài/kíp thi.
 """
+from ui.components.room_appearance import apply_room_theme
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QStackedWidget, QDialog, QMessageBox, QPushButton
 from ui.components.join_room_form import JoinRoomForm
 from ui.components.join_room_dialog import JoinRoomDialog
 from ui.components.room_list import RoomList
 from ui.components.room_lobby import RoomLobby
-from ui.theme import apply_theme
 from workers.student_room_worker import StudentRoomWorker
 
 
@@ -30,7 +30,7 @@ class StudentView(QWidget):
         self.closing = False
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setObjectName("studentView")
-        apply_theme(self)
+        apply_room_theme(self)
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         self.stack = QStackedWidget()
@@ -44,7 +44,7 @@ class StudentView(QWidget):
         self.room_list = RoomList()
         self.title = QLabel("PHÒNG THI")
         title = self.title
-        title.setStyleSheet("color: #1e3c72; font-size: 24px; font-weight: bold;")
+        title.setStyleSheet("color: #1e3c72; font-size: 22px; font-weight: bold;")
         header = QHBoxLayout()
         header.addWidget(title)
         header.addStretch()

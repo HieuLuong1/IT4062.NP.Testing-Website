@@ -959,8 +959,35 @@ class NetworkClient:
         return {"success": False, "uncertain": uncertain,
                 "message": messages.get(code, "Chưa xác nhận được kết quả nộp bài. Hãy kiểm tra kết quả trước khi thao tác tiếp.")}
 
+    def list_practice_attempts(self, session_id, before=0):
+        """Mỗi trang 20 lượt của chính tài khoản; dùng ID cuối để đọc trang cũ hơn."""
+        if not self._valid_room_id(session_id) or not self._valid_room_id(before, allow_zero=True):
+            return self._room_error("ERR|INVALID_REQUEST")
+        response = self._lobby_send(f"LIST_PRACTICE_ATTEMPTS|{session_id}|{before}")
+        parts = response.split("|", 2)
+        if len(parts) != 3 or parts[:2] != ["OK", "LIST_PRACTICE_ATTEMPTS"]:
+            return {"success": False, "message": "Không tải được lịch sử luyện tập."}
+        try:
+            data = json.loads(parts[2])
+            if not isinstance(data, dict) or data.get("session_id") != session_id:
+                raise ValueError("Sai kíp")
+            attempts = data.get("attempts")
+            if not isinstance(attempts, list) or len(attempts) > 20:
+                raise ValueError("Sai lịch sử")
+            previous = before
+            for attempt in attempts:
+                if (not isinstance(attempt, dict) or not self._valid_room_id(attempt.get("attempt_id"))
+                        or (previous and attempt["attempt_id"] >= previous)
+                        or type(attempt.get("score")) not in (int, float) or not 0 <= attempt["score"] <= 10
+                        or not self._valid_room_time(attempt.get("submit_at"))):
+                    raise ValueError("Sai lượt")
+                previous = attempt["attempt_id"]
+            return {"success": True, "history": data}
+        except (ValueError, TypeError, RecursionError):
+            return self._room_error("ERR|INVALID_RESPONSE")
+
     def get_attempt_result(self, attempt_id):
-        """Đọc kết quả riêng khi sinh viên bấm Xem kết quả; không tải đáp án đúng."""
+        """Đọc điểm; chỉ luyện tập đã nộp mới được trả bản chụp bài và đáp án đúng."""
         if not self._valid_room_id(attempt_id):
             return self._room_error("ERR|INVALID_REQUEST")
         response = self._lobby_send(f"GET_ATTEMPT_RESULT|{attempt_id}")
@@ -975,6 +1002,24 @@ class NetworkClient:
                     or type(result.get("score")) not in (int, float) or not 0 <= result["score"] <= 10
                     or not self._valid_room_time(result.get("submit_at"))):
                 raise ValueError("Kết quả không hợp lệ")
+            review = result.get("review")
+            if review is not None:
+                if not isinstance(review, list):
+                    raise ValueError("Sai bài làm")
+                for question in review:
+                    if (not isinstance(question, dict) or not isinstance(question.get("content"), str)
+                            or question.get("question_type") not in ("single_choice", "multiple_choice", "short_answer")
+                            or not isinstance(question.get("answer_text"), str)
+                            or type(question.get("is_correct")) is not int
+                            or not isinstance(question.get("options"), list)
+                            or not isinstance(question.get("correct_texts"), list)
+                            or not all(isinstance(text, str) for text in question["correct_texts"])):
+                        raise ValueError("Sai câu hỏi")
+                    for option in question["options"]:
+                        if (not isinstance(option, dict) or not isinstance(option.get("content"), str)
+                                or type(option.get("selected")) is not int
+                                or type(option.get("is_correct")) is not int):
+                            raise ValueError("Sai lựa chọn")
             return {"success": True, "result": result}
         except (ValueError, TypeError, RecursionError):
             return self._room_error("ERR|INVALID_RESPONSE")

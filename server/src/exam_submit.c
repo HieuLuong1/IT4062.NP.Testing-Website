@@ -4,6 +4,7 @@
 #include<strings.h>
 #include<ctype.h>
 #include "exam_submit.h"
+#include "exam_session.h"
 #include "logger.h"
 
 static void trimInPlace(char *str) {
@@ -181,6 +182,11 @@ void handleSubmitExam(sqlite3 *db, int user_id, const char *role, int attempt_id
         return;
     }
     sqlite3_finalize(st);
+    if (exam_session_capture_review(db, attempt_id) < 0) {
+        sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
+        snprintf(resp, resp_size, "ERR|DB_ERROR");
+        return;
+    }
     sqlite3_exec(db, "COMMIT;", NULL, NULL, NULL);
     snprintf(resp, resp_size, "OK|SUBMIT_RESULT|%.2f|%d|%d", totalScore, correctCount, count);
     loggerWrite(LOG_INFO, "EXAM", -1, user_id, "SUBMIT_EXAM", "OK", "attempt = %d score = %.2f (%d/%d)", attempt_id, totalScore, correctCount, count);
