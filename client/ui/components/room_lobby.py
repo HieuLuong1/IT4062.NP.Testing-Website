@@ -7,6 +7,7 @@ from PyQt6.QtWidgets import (
 from ui.theme import apply_theme
 from workers.room_lobby_worker import RoomLobbyWorker
 from ui.components.session_questions import SessionQuestions
+from ui.components.session_monitor import SessionMonitor
 from ui.components.custom_inputs import TableActionButton
 
 STATUS_LABELS = {"scheduled": "Chưa mở", "running": "Đang diễn ra",
@@ -29,6 +30,7 @@ class RoomLobby(QWidget):
         self.server_time = ""
         self.sessions = []
         self.row_buttons = []
+        self.monitor_buttons = []
         self.active = False
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -40,6 +42,11 @@ class RoomLobby(QWidget):
         self.questions_page.back_requested.connect(self._back_to_lobby)
         self.questions_page.submitted.connect(self._on_submitted)
         self.stack.addWidget(self.questions_page)
+        self.monitor_page = None
+        if not self.student_mode:
+            self.monitor_page = SessionMonitor(self.network, self.room_id)
+            self.monitor_page.back_requested.connect(self._back_to_lobby)
+            self.stack.addWidget(self.monitor_page)
         layout = QVBoxLayout(self.lobby_page)
         layout.setContentsMargins(20, 16, 20, 16)
         layout.setSpacing(12)
@@ -61,14 +68,24 @@ class RoomLobby(QWidget):
         self.create_session_button.setVisible(not self.student_mode)
         self.create_session_button.clicked.connect(self._create_session)
         header.addWidget(self.create_session_button)
+        self.stats_button = QPushButton("Thống kê")
+        self.stats_button.setVisible(not self.student_mode)
+        self.stats_button.setToolTip("Thống kê và xuất kết quả của phòng")
+        self.stats_button.clicked.connect(self._view_room_stats)
+        header.addWidget(self.stats_button)
         header.addWidget(self.refresh_button)
         layout.addLayout(header)
         self.table = QTableWidget(0, 9)
         self.table.setHorizontalHeaderLabels([
-            "Kíp", "Môn học", "Đề thi", "Phút", "Bắt đầu", "Kết thúc",
+            "Kíp", "Môn học", "Đề thi", "Thời gian", "Mở kíp", "Đóng kíp",
             "Trạng thái", "Bài của bạn", "Thao tác",
         ])
+        self.table.setColumnHidden(4, self.student_mode)
+        self.table.setColumnHidden(5, self.student_mode)
         self.table.setColumnHidden(7, not self.student_mode)
+        self.table.horizontalHeaderItem(3).setToolTip("Thời lượng làm bài của mỗi sinh viên")
+        self.table.horizontalHeaderItem(4).setToolTip("Thời điểm bắt đầu cho phép vào kíp")
+        self.table.horizontalHeaderItem(5).setToolTip("Thời điểm đóng kíp")
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -77,7 +94,7 @@ class RoomLobby(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(8, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(8, 160)
+        self.table.setColumnWidth(8, 160 if self.student_mode else 140)
         layout.addWidget(self.table, 1)
         self.message = QLabel()
         self.message.setWordWrap(True)
@@ -95,6 +112,8 @@ class RoomLobby(QWidget):
         if self.stack.currentWidget() is self.lobby_page:
             self.timer.start()
             self.refresh()
+        elif self.monitor_page is not None and self.stack.currentWidget() is self.monitor_page:
+            self.monitor_page.activate()
         else:
             self.questions_page.resume_saving()
 
@@ -102,6 +121,8 @@ class RoomLobby(QWidget):
         self.active = False
         self.timer.stop()
         self.questions_page.wait_for_request()
+        if self.monitor_page is not None:
+            self.monitor_page.deactivate()
         if self.worker is not None:
             self.worker.wait()
 
@@ -168,8 +189,6 @@ class RoomLobby(QWidget):
 
     def _session_action(self, session):
         """Trạng thái lượt cá nhân được ưu tiên hơn trạng thái kíp để không cho thi lại."""
-        if not self.student_mode:
-            return "Xem kết quả", "statistics", True
         attempt = session.get("attempt")
         if attempt and attempt["status"] == "submitted":
             return "Xem kết quả", "result", True
@@ -182,26 +201,35 @@ class RoomLobby(QWidget):
 
     def _render_sessions(self):
         self.row_buttons.clear()
+        self.monitor_buttons.clear()
         self.table.setRowCount(0)
         self.table.setRowCount(len(self.sessions))
         for row, session in enumerate(self.sessions):
             attempt = session.get("attempt")
             progress = ATTEMPT_LABELS[attempt["status"]] if attempt else "Chưa làm"
             values = (session["session_name"], session["course_name"], session["exam_title"],
-                      str(session["duration_minute"]), session["start_time"], session["end_time"],
+                      f"{session['duration_minute']} phút", session["start_time"], session["end_time"],
                       STATUS_LABELS[session["status"]], progress)
             for column, value in enumerate(values):
                 item = QTableWidgetItem(value)
                 item.setToolTip(value)
                 self.table.setItem(row, column, item)
-            text, action, eligible = self._session_action(session)
-            button = TableActionButton(text)
-            # Chụp ID kíp, không lấy ID từ dòng đang được chọn.
-            button.clicked.connect(lambda checked=False, session_id=session["session_id"]:
-                                   self._activate_session(session_id))
-            button.setToolTip("Thống kê và xuất kết quả của phòng" if action == "statistics" else
-                              "Xem điểm lượt đã nộp" if action == "result" else
-                              "Chỉ vào thi khi kíp đã mở và còn trong giờ")
+            if self.student_mode:
+                text, action, eligible = self._session_action(session)
+                button = TableActionButton(text)
+                button.clicked.connect(lambda checked=False, session_id=session["session_id"]:
+                                       self._activate_session(session_id))
+                button.setToolTip("Xem điểm lượt đã nộp" if action == "result" else
+                                  "Chỉ vào thi khi kíp đã mở và còn trong giờ")
+                self.row_buttons.append((session, button))
+            else:
+                if session["status"] in ("completed", "cancelled"):
+                    continue
+                button = TableActionButton("Theo dõi")
+                button.setToolTip("Theo dõi sinh viên đang làm bài ở kíp này")
+                button.clicked.connect(lambda checked=False, session_id=session["session_id"]:
+                                       self._open_monitor(session_id))
+                self.monitor_buttons.append(button)
             container = QWidget()
             actions = QHBoxLayout(container)
             actions.setContentsMargins(8, 8, 8, 8)
@@ -210,7 +238,6 @@ class RoomLobby(QWidget):
             self.table.setColumnWidth(8, max(self.table.columnWidth(8), button.minimumWidth() + 24))
             self.table.setCellWidget(row, 8, container)
             self.table.setRowHeight(row, max(60, button.height() + 20))
-            self.row_buttons.append((session, button))
         self._update_buttons()
 
     def _activate_session(self, session_id):
@@ -218,8 +245,6 @@ class RoomLobby(QWidget):
         if not self.active or not self.access_ok or self.worker is not None:
             return
         if not self.student_mode:
-            if self.can_manage:
-                self.room_stats_requested.emit()
             return
         session = next((s for s in self.sessions if s["session_id"] == session_id), None)
         if session is None:
@@ -230,12 +255,31 @@ class RoomLobby(QWidget):
         argument = session["attempt"]["attempt_id"] if action == "result" else session_id
         self._request(action, (argument,))
 
+    def _open_monitor(self, session_id):
+        """Mở trang theo đúng ID kíp và ngừng polling phòng chờ khi trang bị ẩn."""
+        if (not self.active or not self.can_manage or not self.access_ok
+                or self.worker is not None or self.monitor_page is None):
+            return
+        if not any(session["session_id"] == session_id and session["status"] not in ("completed", "cancelled")
+                   for session in self.sessions):
+            return
+        self.timer.stop()
+        self.stack.setCurrentWidget(self.monitor_page)
+        self.monitor_page.open_session(session_id)
+
+    def _view_room_stats(self):
+        """Thống kê thuộc cả phòng nên điều hướng từ thanh thao tác của phòng."""
+        if self.active and self.access_ok and self.can_manage and self.worker is None:
+            self.room_stats_requested.emit()
+
     def _create_session(self):
         """Chỉ phát điều hướng; không tạo kíp hoặc đổi trạng thái ở phòng chờ."""
         if self.active and self.access_ok and self.can_manage and self.worker is None:
             self.create_session_requested.emit(self.room_id)
 
     def _back_to_lobby(self):
+        if self.monitor_page is not None:
+            self.monitor_page.deactivate()
         self.stack.setCurrentWidget(self.lobby_page)
         self._render_sessions()
         self.timer.start()
@@ -254,9 +298,14 @@ class RoomLobby(QWidget):
         self.refresh_button.setEnabled(not busy)
         self.create_session_button.setEnabled(not self.student_mode and self.can_manage
                                               and self.access_ok and not busy)
+        self.stats_button.setEnabled(not self.student_mode and self.can_manage
+                                     and self.access_ok and not busy)
+        for button in self.monitor_buttons:
+            button.setEnabled(not self.student_mode and self.can_manage and self.access_ok and not busy)
         for session, button in self.row_buttons:
             text, action, eligible = self._session_action(session)
-            button.setText(text)
+            if self.student_mode:
+                button.setText(text)
             allowed_role = (self.student_mode and not self.can_manage) or (not self.student_mode and self.can_manage)
             button.setEnabled(allowed_role and self.access_ok and not busy and eligible)
 

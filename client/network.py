@@ -978,3 +978,43 @@ class NetworkClient:
             return {"success": True, "result": result}
         except (ValueError, TypeError, RecursionError):
             return self._room_error("ERR|INVALID_RESPONSE")
+
+    def get_session_progress(self, session_id, cursor=0):
+        """Đọc tiến độ đã lưu của đúng kíp, tối đa 20 lượt đang làm mỗi trang."""
+        if not self._valid_room_id(session_id) or not self._valid_room_id(cursor, allow_zero=True):
+            return self._room_error("ERR|INVALID_REQUEST")
+        response = self._lobby_send(f"GET_SESSION_PROGRESS|{session_id}|{cursor}")
+        parts = response.split("|", 2)
+        if len(parts) != 3 or parts[:2] != ["OK", "GET_SESSION_PROGRESS"]:
+            messages = {"FORBIDDEN": "Bạn không có quyền theo dõi kíp này.",
+                        "UNAUTHENTICATED": "Vui lòng đăng nhập lại.",
+                        "UNKNOWN_COMMAND": "Hãy build và khởi động lại server để theo dõi kíp thi."}
+            code = parts[1] if len(parts) > 1 and parts[0] == "ERR" else ""
+            return {"success": False, "message": messages.get(code, "Không tải được tiến độ. Hãy kiểm tra kết nối rồi tải lại.")}
+        try:
+            progress = json.loads(parts[2])
+            if (not isinstance(progress, dict) or not self._valid_room_id(progress.get("session_id"))
+                    or progress["session_id"] != session_id or not self._valid_room_id(progress.get("room_id"))
+                    or not all(isinstance(progress.get(key), str) for key in ("session_name", "exam_title"))
+                    or progress.get("status") not in ("scheduled", "running", "completed", "cancelled")
+                    or not self._valid_room_time(progress.get("server_time"))
+                    or not self._valid_room_id(progress.get("next_cursor"), allow_zero=True)
+                    or not isinstance(progress.get("participants"), list) or len(progress["participants"]) > 20):
+                raise ValueError("Thông tin theo dõi không hợp lệ")
+            last_id = cursor
+            for student in progress["participants"]:
+                if (not isinstance(student, dict) or not self._valid_room_id(student.get("attempt_id"))
+                        or student["attempt_id"] <= last_id or not self._valid_room_id(student.get("student_id"))
+                        or not all(isinstance(student.get(key), str) for key in ("fullname", "email"))
+                        or not self._valid_room_time(student.get("start_at"))
+                        or any(type(student.get(key)) is not int or student[key] < 0
+                               for key in ("total", "answered", "remaining_seconds"))
+                        or student["answered"] > student["total"]
+                        or (student.get("last_saved") is not None and not self._valid_room_time(student["last_saved"]))):
+                    raise ValueError("Tiến độ sinh viên không hợp lệ")
+                last_id = student["attempt_id"]
+            if progress["next_cursor"] and (len(progress["participants"]) != 20 or progress["next_cursor"] != last_id):
+                raise ValueError("Cursor theo dõi không hợp lệ")
+            return {"success": True, "progress": progress}
+        except (ValueError, TypeError, RecursionError):
+            return self._room_error("ERR|INVALID_RESPONSE")

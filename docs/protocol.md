@@ -258,3 +258,24 @@ JSON gồm attempt_id, session_name, exam_title, score, submit_at; không trả 
 đồng thời khóa Vào thi. Khi đang làm dở và còn trong giờ, nút là Tiếp tục làm bài.
 Đề đã bốc giữ ID câu trong attempt_questions và lựa chọn trong answers theo lượt;
 chưa có snapshot bất biến nội dung câu hỏi/đáp án của ngân hàng.
+
+## 9. Theo dõi sinh viên đang làm bài trong kíp
+
+```text
+GET_SESSION_PROGRESS|session_id|cursor
+OK|GET_SESSION_PROGRESS|JSON_OBJECT
+```
+
+Chỉ giảng viên approved là chủ phòng chứa kíp được đọc. Cursor đầu là 0; tối đa
+20 lượt/trang theo attempt_id tăng dần, next_cursor=0 khi hết. Không tạo thí sinh
+hoặc đổi trạng thái lượt. Chỉ liệt kê attempts.in_progress của đúng session_id;
+không liệt kê thành viên chưa bắt đầu hoặc người làm kíp khác. Lượt đã nộp xem tại thống kê.
+JSON gồm session_id, room_id, session_name, exam_title, status, server_time,
+next_cursor và participants. Mỗi dòng gồm attempt_id, student_id, fullname, email,
+start_at, total (số câu thực tế trong lượt), answered (số câu có đáp án đã lưu),
+remaining_seconds, last_saved (có thể null).
+Câu nhiều lựa chọn dùng EXISTS để không đếm một câu nhiều lần. Không trả điểm,
+nội dung đáp án, đáp án đúng hay thông tin online. Hết giờ nhưng chưa nộp vẫn
+là in_progress trong DB, màn hình ghi Hết giờ; chưa triển khai tự nộp/chấm bài.
+Giao diện hỏi lại mỗi 3 giây khi đang xem, dừng khi chuyển tab hoặc quay lại.
+Đồng hồ giữa hai lần nhận dùng thời gian đơn điệu; mốc thời gian do server tính.
