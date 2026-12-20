@@ -45,8 +45,8 @@ typedef struct {
     char recv_buf[BUFFER_SIZE];     /* Bộ đệm nhận dữ liệu phân mảnh từ TCP stream */
     int recv_len;                   /* Số byte hiện có trong bộ đệm nhận */
     char out_buf[BUFFER_SIZE];      // Bộ đệm lưu trữ nếu client bị nặng không nhận nhanh
-    char out_len;                   // Kích thước của bộ đệm lưu trữ
-    char out_sent;                  // Kích thước đã gửi
+    int out_len;                    // Kích thước của bộ đệm lưu trữ
+    int out_sent;                   // Kích thước đã gửi
 } ClientSession;
 
 /* ---- Cấu trúc bản ghi User để đọc/ghi với SQLite3 ---- */
