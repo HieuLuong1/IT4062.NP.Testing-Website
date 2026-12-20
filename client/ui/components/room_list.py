@@ -1,11 +1,12 @@
 """Bảng phòng có danh mục, tải lại, phân trang và sự kiện tham gia phòng."""
+from ui.components.room_appearance import apply_room_theme
+from ui.components.room_appearance import make_room_card, style_room_table, set_room_badge
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QTabBar, QPushButton, QLabel,
     QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
 )
 from ui.components.custom_inputs import TableActionButton
-from ui.theme import apply_theme
 
 
 class RoomList(QWidget):
@@ -29,6 +30,7 @@ class RoomList(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         header = QHBoxLayout()
         self.tabs = QTabBar()
+        self.tabs.setObjectName("roomScopeTabs")
         self.tabs.addTab("Phòng thi")
         self.tabs.addTab("Phòng luyện tập")
         self.tabs.setExpanding(False)
@@ -50,7 +52,10 @@ class RoomList(QWidget):
         self.table.setColumnWidth(4, 150)
         self.table.verticalHeader().setDefaultSectionSize(60)
         self.table.setMinimumHeight(160)
-        layout.addWidget(self.table, 1)
+        style_room_table(self.table)
+        card, card_layout = make_room_card()
+        card_layout.addWidget(self.table)
+        layout.addWidget(card, 1)
         self.empty_label = QLabel("Chưa tải danh sách phòng.")
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.empty_label)
@@ -66,7 +71,7 @@ class RoomList(QWidget):
         footer.addWidget(self.next_button)
         footer.addStretch()
         layout.addLayout(footer)
-        apply_theme(self)
+        apply_room_theme(self)
         self._update_buttons()
 
     @staticmethod
@@ -115,6 +120,8 @@ class RoomList(QWidget):
                 item = QTableWidgetItem(value)
                 item.setToolTip(value)
                 self.table.setItem(row_index, column, item)
+            set_room_badge(self.table, row_index, 2, values[2], "blue" if room["type"] == "official" else "green")
+            set_room_badge(self.table, row_index, 3, values[3], "green" if room["visibility"] == "public" else "gray")
             button = TableActionButton(join_text)
             button.clicked.connect(lambda checked=False, row=row_index: self._activate_row(row))
             container = QWidget()

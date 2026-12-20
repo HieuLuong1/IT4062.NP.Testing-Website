@@ -153,7 +153,9 @@ static int room_details(sqlite3 *db, int user_id, const char *role, sqlite3_int6
         "'start_time',s.start_time,'end_time',s.end_time,'status',s.status,"
         "'attempt',json((SELECT json_object('attempt_id',a.attempt_id,'status',a.status) "
         "FROM attempts a JOIN users student ON student.user_id=a.student_id "
-        "WHERE a.session_id=s.session_id AND a.student_id=?2 AND student.role='student'))) AS item "
+        "WHERE a.session_id=s.session_id AND a.student_id=?2 AND student.role='student' ORDER BY a.attempt_id DESC LIMIT 1)),"
+        "'has_history',EXISTS(SELECT 1 FROM attempts a WHERE a.session_id=s.session_id "
+        "AND a.student_id=?2 AND a.status='submitted' AND r.type='practice')) AS item "
         "FROM sessions s JOIN exams e ON e.exam_id=s.exam_id JOIN courses c ON c.course_id=e.course_id "
         "WHERE s.room_id=r.room_id ORDER BY s.start_time,s.session_id)))) "
         "FROM exam_rooms r JOIN users u ON u.user_id=r.managed_by WHERE r.room_id=?1";

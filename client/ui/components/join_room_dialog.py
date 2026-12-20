@@ -1,8 +1,8 @@
 """Popup nhập mã dùng cùng ô nhập, nút và nền thẻ với màn hình đăng nhập."""
+from ui.components.room_appearance import apply_room_theme
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QDialog, QFrame, QVBoxLayout, QHBoxLayout, QLabel, QPushButton
 from ui.components.custom_inputs import StyledLineEdit, PrimaryButton
-from ui.theme import apply_theme
 
 
 class JoinRoomDialog(QDialog):
@@ -12,7 +12,7 @@ class JoinRoomDialog(QDialog):
         self.setObjectName("joinRoomDialog")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setAutoFillBackground(True)
-        apply_theme(self)
+        apply_room_theme(self)
         self.setWindowTitle("Tham gia phòng")
         self.setMinimumWidth(420)
         self.resize(460, 300)
@@ -21,8 +21,8 @@ class JoinRoomDialog(QDialog):
         card = QFrame()
         card.setObjectName("joinRoomForm")
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(28, 24, 28, 24)
-        layout.setSpacing(14)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(12)
         title = QLabel("NHẬP MÃ PHÒNG")
         title.setStyleSheet("color: #1e3c72; font-size: 22px; font-weight: bold;")
         layout.addWidget(title)
@@ -31,8 +31,11 @@ class JoinRoomDialog(QDialog):
         room.setWordWrap(True)
         room.setStyleSheet("color: #64748b; font-size: 14px;")
         layout.addWidget(room)
-        layout.addWidget(QLabel("Mã phòng"))
+        field_label = QLabel("Mã phòng")
+        field_label.setObjectName("roomFieldLabel")
+        layout.addWidget(field_label)
         self.code_input = StyledLineEdit("Nhập mã 6 ký tự, ví dụ aB7xQ2")
+        self.code_input.setStyleSheet("")
         self.code_input.setAccessibleName("Mã phòng cần tham gia")
         layout.addWidget(self.code_input)
         hint = QLabel("Mã do giảng viên cung cấp, phân biệt chữ hoa và chữ thường.")

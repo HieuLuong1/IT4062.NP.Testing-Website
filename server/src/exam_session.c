@@ -94,7 +94,7 @@ int exam_session_start(sqlite3 *db, int student_id, const char *command,
     const char *error = "DATABASE_ERROR";
     sqlite3_stmt *stmt = NULL;
     sqlite3_int64 attempt_id = 0;
-    int course_id = 0, question_count = 0;
+    int course_id = 0, question_count = 0, practice = 0;
     int rc;
     /* Tạo lượt và chọn câu phải cùng thành công; lỗi thì rollback toàn bộ. */
     if (sqlite3_exec(db, "BEGIN IMMEDIATE", NULL, NULL, NULL) != SQLITE_OK)
@@ -111,8 +111,8 @@ int exam_session_start(sqlite3 *db, int student_id, const char *command,
 
     /* 3. Kiểm tra thành viên, đề published, ca running và giờ do server quyết định. */
     sql = "SELECT rs.status,s.status,e.status,e.course_id,e.question_count,"
-          "s.start_time<=datetime('now','localtime'),s.end_time>datetime('now','localtime') "
-          "FROM sessions s JOIN exams e ON e.exam_id=s.exam_id "
+          "s.start_time<=datetime('now','localtime'),s.end_time>datetime('now','localtime'),r.type "
+          "FROM sessions s JOIN exam_rooms r ON r.room_id=s.room_id JOIN exams e ON e.exam_id=s.exam_id "
           "LEFT JOIN room_students rs ON rs.room_id=s.room_id AND rs.student_id=? "
           "WHERE s.session_id=?";
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) goto fail;
@@ -133,6 +133,7 @@ int exam_session_start(sqlite3 *db, int student_id, const char *command,
     }
     if (!sqlite3_column_int(stmt, 5)) { error = "SESSION_NOT_DUE"; goto fail; }
     if (!sqlite3_column_int(stmt, 6)) { error = "SESSION_ENDED"; goto fail; }
+    practice = !strcmp((const char *)sqlite3_column_text(stmt, 7), "practice");
     course_id = sqlite3_column_int(stmt, 3);
     question_count = sqlite3_column_int(stmt, 4);
     sqlite3_finalize(stmt); stmt = NULL;
@@ -141,7 +142,8 @@ int exam_session_start(sqlite3 *db, int student_id, const char *command,
     sql = "SELECT a.attempt_id,a.status,"
           "datetime(a.start_at,'+'||e.duration_minute||' minutes')>datetime('now','localtime') "
           "FROM attempts a JOIN sessions s ON s.session_id=a.session_id "
-          "JOIN exams e ON e.exam_id=s.exam_id WHERE a.session_id=? AND a.student_id=?";
+          "JOIN exams e ON e.exam_id=s.exam_id WHERE a.session_id=? AND a.student_id=? "
+          "ORDER BY a.attempt_id DESC LIMIT 1";
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) goto fail;
     sqlite3_bind_int64(stmt, 1, session_id);
     sqlite3_bind_int(stmt, 2, student_id);
@@ -149,9 +151,11 @@ int exam_session_start(sqlite3 *db, int student_id, const char *command,
     if (rc == SQLITE_ROW) {
         attempt_id = sqlite3_column_int64(stmt, 0);
         if (strcmp((const char *)sqlite3_column_text(stmt, 1), "in_progress")) {
-            error = "ATTEMPT_CLOSED"; goto fail;
+            if (!practice) { error = "ATTEMPT_CLOSED"; goto fail; }
+            /* Luyện tập đã nộp: tạo lượt mới, không ghi đè câu/đáp án cũ. */
+            attempt_id = 0;
         }
-        if (!sqlite3_column_int(stmt, 2)) { error = "ATTEMPT_ENDED"; goto fail; }
+        if (attempt_id && !sqlite3_column_int(stmt, 2)) { error = "ATTEMPT_ENDED"; goto fail; }
     } else if (rc != SQLITE_DONE) goto fail;
     sqlite3_finalize(stmt); stmt = NULL;
 
@@ -220,6 +224,30 @@ fail:
     return attempt_error(reply, capacity, error);
 }
 
+/* Chụp bài luyện tập ngay khi chấm xong, trong transaction nộp bài.
+ * Các lần xem sau đọc bản chụp, không đổi theo ngân hàng câu hỏi. */
+int exam_session_capture_review(sqlite3 *db, int attempt_id) {
+    const char *sql =
+        "INSERT OR IGNORE INTO practice_reviews(attempt_id,payload) "
+        "SELECT a.attempt_id,json((SELECT json_group_array(json(item)) FROM ("
+        "SELECT json_object('content',q.content,'question_type',q.question_type,"
+        "'answer_text',coalesce((SELECT answer_text FROM answers WHERE attempt_question_id=aq.attempt_question_id LIMIT 1),''),"
+        "'is_correct',coalesce((SELECT max(is_correct) FROM answers WHERE attempt_question_id=aq.attempt_question_id),0),"
+        "'options',json((SELECT json_group_array(json(opt)) FROM (SELECT json_object('content',o.content,"
+        "'is_correct',o.is_correct,'selected',EXISTS(SELECT 1 FROM answers ans WHERE ans.attempt_question_id=aq.attempt_question_id AND ans.selected_option_id=o.option_id)) AS opt "
+        "FROM question_options o WHERE o.question_id=q.question_id ORDER BY o.option_id))),"
+        "'correct_texts',json((SELECT json_group_array(answer_text) FROM question_short_answers WHERE question_id=q.question_id))) AS item "
+        "FROM attempt_questions aq JOIN questions q ON q.question_id=aq.question_id WHERE aq.attempt_id=a.attempt_id ORDER BY aq.attempt_question_id))) "
+        "FROM attempts a JOIN sessions s ON s.session_id=a.session_id JOIN exam_rooms r ON r.room_id=s.room_id "
+        "WHERE a.attempt_id=? AND a.status='submitted' AND r.type='practice'";
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) return -1;
+    sqlite3_bind_int(stmt, 1, attempt_id);
+    int rc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    return rc == SQLITE_DONE ? 0 : -1;
+}
+
 /** GET_ATTEMPT_RESULT|id: chỉ xem lượt đã nộp của chính tài khoản approved.
  * Kết quả không phụ thuộc kíp còn mở hay đã đóng; membership vẫn phải active.
  * Trả 0/ -1 và ghi OK|GET_ATTEMPT_RESULT|JSON hoặc ERR, không gửi socket tại đây. */
@@ -240,9 +268,10 @@ int exam_session_result(sqlite3 *db, int student_id, const char *command,
     sqlite3_int64 id = strtoll(text, &end, 10);
     if (errno || *end || id <= 0) return attempt_error(reply, capacity, "INVALID_REQUEST");
     const char *sql = "SELECT json_object('attempt_id',a.attempt_id,'session_name',s.session_name,"
-        "'exam_title',e.title,'score',a.score,'submit_at',a.submit_at) "
+        "'exam_title',e.title,'score',a.score,'submit_at',a.submit_at,"
+        "'review',json(CASE WHEN r.type='practice' THEN (SELECT payload FROM practice_reviews WHERE attempt_id=a.attempt_id) ELSE NULL END)) "
         "FROM attempts a JOIN sessions s ON s.session_id=a.session_id "
-        "JOIN exams e ON e.exam_id=s.exam_id JOIN users u ON u.user_id=a.student_id "
+        "JOIN exam_rooms r ON r.room_id=s.room_id JOIN exams e ON e.exam_id=s.exam_id JOIN users u ON u.user_id=a.student_id "
         "JOIN students st ON st.student_id=u.user_id "
         "JOIN room_students rs ON rs.room_id=s.room_id AND rs.student_id=a.student_id "
         "WHERE a.attempt_id=? AND a.student_id=? AND a.status='submitted' "
@@ -259,6 +288,42 @@ int exam_session_result(sqlite3 *db, int student_id, const char *command,
     }
     const char *json = (const char *)sqlite3_column_text(stmt, 0);
     int length = json ? snprintf(reply, capacity, "OK|GET_ATTEMPT_RESULT|%s\n", json) : -1;
+    sqlite3_finalize(stmt);
+    if (length < 0 || (size_t)length >= capacity)
+        return attempt_error(reply, capacity, "RESPONSE_TOO_LARGE");
+    return 0;
+}
+
+/* Lịch sử phân trang bằng attempt_id: không tải toàn bộ bài làm trong phòng chờ. */
+int exam_session_history(sqlite3 *db, int student_id, const char *command, char *reply, size_t capacity) {
+    long long session_id = 0, before = 0;
+    int consumed = 0;
+    if (!db || student_id <= 0 || !command ||
+        sscanf(command, "LIST_PRACTICE_ATTEMPTS|%lld|%lld%n", &session_id, &before, &consumed) != 2 ||
+        command[consumed] || session_id <= 0 || before < 0)
+        return attempt_error(reply, capacity, "INVALID_REQUEST");
+    const char *sql =
+        "SELECT json_object('session_id',s.session_id,'attempts',json((SELECT json_group_array(json(item)) FROM ("
+        "SELECT json_object('attempt_id',a.attempt_id,'score',a.score,'submit_at',a.submit_at) AS item "
+        "FROM attempts a WHERE a.session_id=s.session_id AND a.student_id=?2 AND a.status='submitted' "
+        "AND (?3=0 OR a.attempt_id<?3) ORDER BY a.attempt_id DESC LIMIT 20)))) "
+        "FROM sessions s JOIN exam_rooms r ON r.room_id=s.room_id "
+        "JOIN room_students rs ON rs.room_id=r.room_id AND rs.student_id=?2 "
+        "JOIN users u ON u.user_id=rs.student_id JOIN students st ON st.student_id=u.user_id "
+        "WHERE s.session_id=?1 AND r.type='practice' AND rs.status='active' AND u.role='student' AND u.status='approved'";
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK)
+        return attempt_error(reply, capacity, "DATABASE_ERROR");
+    sqlite3_bind_int64(stmt, 1, session_id);
+    sqlite3_bind_int(stmt, 2, student_id);
+    sqlite3_bind_int64(stmt, 3, before);
+    int rc = sqlite3_step(stmt);
+    if (rc != SQLITE_ROW) {
+        sqlite3_finalize(stmt);
+        return attempt_error(reply, capacity, rc == SQLITE_DONE ? "FORBIDDEN" : "DATABASE_ERROR");
+    }
+    const char *json = (const char *)sqlite3_column_text(stmt, 0);
+    int length = json ? snprintf(reply, capacity, "OK|LIST_PRACTICE_ATTEMPTS|%s\n", json) : -1;
     sqlite3_finalize(stmt);
     if (length < 0 || (size_t)length >= capacity)
         return attempt_error(reply, capacity, "RESPONSE_TOO_LARGE");

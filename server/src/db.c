@@ -67,6 +67,48 @@ static char *read_file_to_string(const char *path) {
     return buf;
 }
 
+/* Bỏ ràng buộc một lượt/kíp của DB cũ, giữ nguyên ID và các bảng tham chiếu.
+ * Chỉ đổi schema khi khởi động; transaction lỗi sẽ rollback toàn bộ. */
+static int migrate_practice_attempts(sqlite3 *db) {
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(db, "SELECT count(*) FROM pragma_index_list('attempts') WHERE origin='u'", -1, &stmt, NULL) != SQLITE_OK) return -1;
+    int rc = sqlite3_step(stmt);
+    int rebuild = rc == SQLITE_ROW && sqlite3_column_int(stmt, 0) > 0;
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_ROW) return -1;
+    if (rebuild) {
+        if (sqlite3_exec(db, "PRAGMA foreign_keys=OFF", NULL, NULL, NULL) != SQLITE_OK) return -1;
+        const char *sql =
+            "BEGIN IMMEDIATE;"
+            "CREATE TABLE attempts_new (attempt_id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            "session_id INTEGER NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,"
+            "student_id INTEGER NOT NULL REFERENCES students(student_id) ON DELETE RESTRICT,"
+            "start_at TEXT DEFAULT (datetime('now','localtime')),submit_at TEXT,score REAL DEFAULT 0.0,"
+            "violation_count INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'in_progress' "
+            "CHECK(status IN ('in_progress','submitted','cancelled_cheat')));"
+            "INSERT INTO attempts_new SELECT attempt_id,session_id,student_id,start_at,submit_at,score,violation_count,status FROM attempts;"
+            "DROP TABLE attempts; ALTER TABLE attempts_new RENAME TO attempts;";
+        if (sqlite3_exec(db, sql, NULL, NULL, NULL) != SQLITE_OK) goto rollback;
+        if (sqlite3_prepare_v2(db, "PRAGMA foreign_key_check", -1, &stmt, NULL) != SQLITE_OK) goto rollback;
+        rc = sqlite3_step(stmt);
+        sqlite3_finalize(stmt);
+        if (rc != SQLITE_DONE) goto rollback;
+        if (sqlite3_exec(db, "COMMIT", NULL, NULL, NULL) != SQLITE_OK) goto rollback;
+        sqlite3_exec(db, "PRAGMA foreign_keys=ON", NULL, NULL, NULL);
+    }
+    return sqlite3_exec(db,
+        "CREATE UNIQUE INDEX IF NOT EXISTS one_active_attempt ON attempts(session_id,student_id) WHERE status='in_progress';"
+        "CREATE TRIGGER IF NOT EXISTS official_single_attempt BEFORE INSERT ON attempts "
+        "WHEN EXISTS(SELECT 1 FROM sessions s JOIN exam_rooms r ON r.room_id=s.room_id WHERE s.session_id=NEW.session_id AND r.type='official') "
+        "AND EXISTS(SELECT 1 FROM attempts WHERE session_id=NEW.session_id AND student_id=NEW.student_id) "
+        "BEGIN SELECT RAISE(ABORT,'OFFICIAL_SINGLE_ATTEMPT'); END;"
+        "CREATE TABLE IF NOT EXISTS practice_reviews (attempt_id INTEGER PRIMARY KEY REFERENCES attempts(attempt_id) ON DELETE CASCADE, payload TEXT NOT NULL);",
+        NULL, NULL, NULL) == SQLITE_OK ? 0 : -1;
+rollback:
+    sqlite3_exec(db, "ROLLBACK; PRAGMA foreign_keys=ON", NULL, NULL, NULL);
+    return -1;
+}
+
 /**
  * @brief Khởi tạo kết nối SQLite3 và nạp schema nếu là lần chạy đầu tiên.
  *
@@ -121,6 +163,12 @@ int db_init(const char *db_path) {
             }
             free(seed_sql);
         }
+    }
+
+    if (migrate_practice_attempts(g_db) < 0) {
+        fprintf(stderr, "[DB Error] Migration practice attempts: %s\n", sqlite3_errmsg(g_db));
+        sqlite3_close(g_db); g_db = NULL;
+        return -1;
     }
 
     /* Đồng bộ bảng đáp án cũ trước khi nhận kết nối của sinh viên. */

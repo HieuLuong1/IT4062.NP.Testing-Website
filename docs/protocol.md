@@ -279,3 +279,11 @@ nội dung đáp án, đáp án đúng hay thông tin online. Hết giờ nhưng
 là in_progress trong DB, màn hình ghi Hết giờ; chưa triển khai tự nộp/chấm bài.
 Giao diện hỏi lại mỗi 3 giây khi đang xem, dừng khi chuyển tab hoặc quay lại.
 Đồng hồ giữa hai lần nhận dùng thời gian đơn điệu; mốc thời gian do server tính.
+
+### Lượt luyện tập và lịch sử
+
+- `START_ATTEMPT|session_id`: thi thật vẫn chỉ một lượt. Phòng luyện tập tiếp tục lượt đang làm; nếu lượt gần nhất đã nộp thì tạo `attempt_id` mới và bốc câu mới. Thời gian mở/đóng kíp và thời lượng đề vẫn áp dụng như trước.
+- `LIST_PRACTICE_ATTEMPTS|session_id|before_id`: lịch sử của chính sinh viên đã tham gia phòng, tối đa 20 lượt đã nộp, ID giảm dần. `before_id=0` lấy trang đầu; dùng ID cuối làm cursor để xem trang cũ hơn. Phản hồi `OK|LIST_PRACTICE_ATTEMPTS|{"session_id":...,"attempts":[{"attempt_id":...,"score":...,"submit_at":...}]}`.
+- `GET_ATTEMPT_RESULT|attempt_id`: vẫn kiểm tra chủ sở hữu và trạng thái đã nộp. Thi thật trả `review: null`; luyện tập trả bản chụp câu hỏi, lựa chọn đã chọn, đáp án đúng và kết quả từng câu trong `review`.
+- Bản chụp được lưu trong transaction nộp bài vào `practice_reviews`. Lượt nộp trước phiên bản này chỉ có điểm vì chưa có bản chụp lịch sử; không tái dựng nội dung cũ từ ngân hàng hiện tại.
+- Khởi động server tự migration bảng `attempts`, giữ nguyên ID/dữ liệu. Index chỉ cho một lượt đang làm mỗi sinh viên/kíp; trigger tiếp tục chặn lượt thứ hai của thi thật.

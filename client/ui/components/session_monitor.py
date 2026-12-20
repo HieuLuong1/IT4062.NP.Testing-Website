@@ -1,10 +1,11 @@
 """Theo dõi tiến độ đã lưu của các lượt đang làm trong một kíp, không suy ra online."""
+from ui.components.room_appearance import apply_room_theme
+from ui.components.room_appearance import make_room_card, style_room_table, set_room_badge
 from PyQt6.QtCore import Qt, QTimer, QElapsedTimer, pyqtSignal
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QTableWidget,
     QTableWidgetItem, QHeaderView, QAbstractItemView,
 )
-from ui.theme import apply_theme
 from workers.room_lobby_worker import RoomLobbyWorker
 
 
@@ -34,7 +35,7 @@ class SessionMonitor(QWidget):
         self.title = QLabel("THEO DÕI KÍP THI")
         self.title.setTextFormat(Qt.TextFormat.PlainText)
         self.title.setWordWrap(True)
-        self.title.setStyleSheet("font-size: 24px; color: #1e3c72; font-weight: bold;")
+        self.title.setStyleSheet("font-size: 22px; color: #1e3c72; font-weight: bold;")
         header.addWidget(self.title, 1)
         self.reload_button = QPushButton("Tải lại danh sách")
         self.reload_button.clicked.connect(self.refresh)
@@ -50,7 +51,10 @@ class SessionMonitor(QWidget):
         self.table.verticalHeader().setDefaultSectionSize(48)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        root.addWidget(self.table, 1)
+        style_room_table(self.table)
+        card, card_layout = make_room_card()
+        card_layout.addWidget(self.table)
+        root.addWidget(card, 1)
         self.message = QLabel()
         self.message.setWordWrap(True)
         self.message.hide()
@@ -72,7 +76,7 @@ class SessionMonitor(QWidget):
         self.clock_timer = QTimer(self)
         self.clock_timer.setInterval(1000)
         self.clock_timer.timeout.connect(self._update_remaining)
-        apply_theme(self)
+        apply_room_theme(self)
         self._update_buttons()
 
     def open_session(self, session_id):
@@ -180,6 +184,7 @@ class SessionMonitor(QWidget):
             elif self.progress["status"] != "running":
                 status = "Kíp chưa mở" if self.progress["status"] == "scheduled" else "Kíp đã đóng"
             self.table.item(row, 5).setText(status)
+            set_room_badge(self.table, row, 5, status, "green" if status == "Đang làm" else "orange")
 
     def _update_buttons(self):
         busy = self.worker is not None

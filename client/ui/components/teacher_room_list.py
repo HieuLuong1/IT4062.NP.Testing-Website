@@ -1,4 +1,5 @@
 """Bảng phòng của giảng viên: hiển thị dữ liệu, sao chép mã và phát sự kiện."""
+from ui.components.room_appearance import make_room_card, style_room_table, set_room_badge
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QCursor
 from PyQt6.QtWidgets import (
@@ -35,7 +36,10 @@ class TeacherRoomList(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Fixed)
         self.table.setColumnWidth(5, 150)
         self.table.cellClicked.connect(self._cell_clicked)
-        layout.addWidget(self.table, 1)
+        style_room_table(self.table)
+        card, card_layout = make_room_card()
+        card_layout.addWidget(self.table)
+        layout.addWidget(card, 1)
         footer = QHBoxLayout()
         self.previous_button = QPushButton("Trang trước")
         self.previous_button.clicked.connect(self.previous_requested.emit)
@@ -63,6 +67,8 @@ class TeacherRoomList(QWidget):
                 item = QTableWidgetItem(value)
                 item.setToolTip("Nhấn để sao chép mã phòng" if column == 1 else value)
                 self.table.setItem(row, column, item)
+            set_room_badge(self.table, row, 2, values[2], "blue" if room["type"] == "official" else "green")
+            set_room_badge(self.table, row, 3, values[3], "green" if room["visibility"] == "public" else "gray")
             button = TableActionButton("Xem phòng")
             # Chụp ID của dòng, không phụ thuộc dòng đang được chọn trong bảng.
             button.clicked.connect(lambda checked=False, room_id=room["room_id"]:
