@@ -23,6 +23,8 @@ class RoomLobbyWorker(QThread):
                 result = self.network.start_attempt(*self.arguments)
             elif self.action == "result":
                 result = self.network.get_attempt_result(*self.arguments)
+            elif self.action == "review":
+                result = self.network.get_attempt_review(*self.arguments)
             elif self.action == "save_answer":
                 result = self.network.save_answer(*self.arguments)
             elif self.action == "submit_exam":

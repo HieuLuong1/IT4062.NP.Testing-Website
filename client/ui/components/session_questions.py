@@ -139,8 +139,12 @@ class SessionQuestions(QWidget):
             if item.widget() is not None:
                 item.widget().deleteLater()
         self.progress.setText(f"Đã trả lời: 0/{len(attempt['questions'])}")
-        self.heading.setText(f"{attempt['session_name']} — {attempt['exam_title']}\n"
-                             f"Hạn làm bài (giờ server): {attempt['deadline']}")
+        deadline_txt = (
+            f"Hạn làm bài (giờ server): {attempt['deadline']}"
+            if attempt.get("deadline")
+            else "Chế độ luyện tập • Không giới hạn thời gian"
+        )
+        self.heading.setText(f"{attempt['session_name']} — {attempt['exam_title']}\n{deadline_txt}")
         content = QWidget()
         layout = QVBoxLayout(content)
         types = {"single_choice": "Chọn một đáp án", "multiple_choice": "Chọn nhiều đáp án",
