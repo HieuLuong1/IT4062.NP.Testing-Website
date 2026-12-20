@@ -32,6 +32,35 @@
 void manager_handle_list_chapters(sqlite3 *db, ClientSession *client, char *resp, size_t resp_size);
 
 /**
+ * @brief Lấy danh sách tất cả môn học trong hệ thống kèm cờ phân công và số lượng chương/câu hỏi.
+ * @param db        Kết nối SQLite dùng chung.
+ * @param client    Phiên kết nối của Giảng viên.
+ * @param resp      Buffer đầu ra: OK|COURSES|<course_id>~<course_name>~<is_assigned>~<chap_cnt>~<q_cnt>;...
+ * @param resp_size Dung lượng tối đa của buffer resp.
+ */
+void manager_handle_list_courses(sqlite3 *db, ClientSession *client, char *resp, size_t resp_size);
+
+/**
+ * @brief Tạo môn học mới và tự động gán Giảng viên tạo vào danh sách phụ trách môn đó.
+ * @param db          Kết nối SQLite dùng chung.
+ * @param client      Phiên kết nối của Giảng viên.
+ * @param course_name Tên môn học mới.
+ * @param resp        Buffer đầu ra: OK|CREATE_COURSE|<new_course_id> hoặc ERR|...
+ * @param resp_size   Dung lượng tối đa của buffer resp.
+ */
+void manager_handle_create_course(sqlite3 *db, ClientSession *client, const char *course_name, char *resp, size_t resp_size);
+
+/**
+ * @brief Nhận phụ trách ("1") hoặc bỏ phụ trách ("0") một môn học trong bảng teacher_courses.
+ */
+void manager_handle_toggle_teacher_course(sqlite3 *db, ClientSession *client, const char *course_id_str, const char *assign_str, char *resp, size_t resp_size);
+
+/**
+ * @brief Tạo chương học mới cho một môn mà Giảng viên đang phụ trách.
+ */
+void manager_handle_create_chapter(sqlite3 *db, ClientSession *client, const char *course_id_str, const char *title, char *resp, size_t resp_size);
+
+/**
  * @brief Lọc và tìm kiếm câu hỏi trong các môn Giảng viên phụ trách.
  * @param db            Kết nối SQLite dùng chung.
  * @param client        Phiên kết nối của Giảng viên.
@@ -122,6 +151,23 @@ void manager_handle_list_exams(sqlite3 *db, ClientSession *client, const char *c
  * @param resp_size Kích thước tối đa của bộ đệm `resp`.
  */
 void manager_handle_create_exam(sqlite3 *db, ClientSession *client, const char *course_id_str, const char *title, const char *duration_str, const char *q_count_str, const char *status, char *resp, size_t resp_size);
+
+/**
+ * @brief Phiên bản mở rộng của tạo đề thi: hỗ trợ chế độ Thi thật/Luyện tập, phạm vi chương và phân bổ độ khó.
+ * @param mode             "official" (bắt buộc duration > 0) hoặc "practice" (bỏ áp dụng thời lượng).
+ * @param chapter_ids_str  Chuỗi rỗng (lấy cả môn) hoặc danh sách chapter_id phân cách bởi dấu phẩy (VD: "1,2").
+ * @param easy_str         Số câu mức Dễ (0 nếu không cố định).
+ * @param medium_str       Số câu mức Trung bình (0 nếu không cố định).
+ * @param hard_str         Số câu mức Khó (0 nếu không cố định).
+ * @param very_hard_str    Số câu mức Cực khó (0 nếu không cố định).
+ * @param balance_str      "1" để chia đều phần câu hỏi giữa các chương đã chọn, "0" để bốc ngẫu nhiên tự do.
+ */
+void manager_handle_create_exam_ex(sqlite3 *db, ClientSession *client, const char *course_id_str, const char *title,
+                                   const char *duration_str, const char *q_count_str, const char *status,
+                                   const char *mode, const char *chapter_ids_str,
+                                   const char *easy_str, const char *medium_str, const char *hard_str,
+                                   const char *very_hard_str, const char *balance_str,
+                                   char *resp, size_t resp_size);
 
 /**
  * @brief Lấy danh sách các ca thi thuộc phòng thi do giáo viên quản lý.

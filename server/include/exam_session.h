@@ -9,4 +9,7 @@ int exam_session_start(sqlite3 *db, int student_id, const char *command,
 /* Đọc điểm lượt đã nộp của chính sinh viên, không trả câu hỏi/đáp án đúng. */
 int exam_session_result(sqlite3 *db, int student_id, const char *command,
                         char *reply, size_t capacity);
+/* Xem lại chi tiết từng câu, phương án đã chọn và đáp án chuẩn (chỉ cho phòng luyện tập). */
+int exam_session_review(sqlite3 *db, int student_id, const char *command,
+                        char *reply, size_t capacity);
 #endif

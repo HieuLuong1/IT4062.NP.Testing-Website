@@ -69,11 +69,12 @@ int exam_answers_save(sqlite3 *db, int student_id, const char *command,
     const char *sql = "SELECT q.question_type FROM attempt_questions aq "
         "JOIN questions q ON q.question_id=aq.question_id JOIN attempts a ON a.attempt_id=aq.attempt_id "
         "JOIN sessions s ON s.session_id=a.session_id JOIN exams e ON e.exam_id=s.exam_id "
+        "JOIN exam_rooms r ON r.room_id=s.room_id "
         "JOIN users u ON u.user_id=a.student_id JOIN room_students rs ON rs.room_id=s.room_id AND rs.student_id=a.student_id "
         "WHERE aq.attempt_question_id=? AND a.student_id=? AND u.role='student' AND u.status='approved' "
         "AND rs.status='active' AND a.status='in_progress' AND s.status='running' "
-        "AND s.start_time<=datetime('now','localtime') AND s.end_time>datetime('now','localtime') "
-        "AND datetime(a.start_at,'+'||e.duration_minute||' minutes')>datetime('now','localtime')";
+        "AND (r.type='practice' OR (s.start_time<=datetime('now','localtime') AND s.end_time>datetime('now','localtime') "
+        "AND datetime(a.start_at,'+'||e.duration_minute||' minutes')>datetime('now','localtime')))";
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) goto database_error;
     sqlite3_bind_int64(stmt, 1, id); sqlite3_bind_int(stmt, 2, student_id);
     rc = sqlite3_step(stmt);

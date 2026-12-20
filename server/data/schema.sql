@@ -76,9 +76,16 @@ CREATE TABLE IF NOT EXISTS exams (
     course_id INTEGER NOT NULL,
     created_by INTEGER NOT NULL,
     title TEXT NOT NULL,
-    duration_minute INTEGER NOT NULL CHECK(duration_minute > 0),
+    duration_minute INTEGER NOT NULL CHECK(duration_minute >= 0),
     question_count INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft', 'published', 'archived')),
+    mode TEXT NOT NULL DEFAULT 'official' CHECK(mode IN ('official', 'practice')),
+    chapter_ids TEXT NOT NULL DEFAULT '',
+    easy_count INTEGER NOT NULL DEFAULT 0 CHECK(easy_count >= 0),
+    medium_count INTEGER NOT NULL DEFAULT 0 CHECK(medium_count >= 0),
+    hard_count INTEGER NOT NULL DEFAULT 0 CHECK(hard_count >= 0),
+    very_hard_count INTEGER NOT NULL DEFAULT 0 CHECK(very_hard_count >= 0),
+    balance_chapters INTEGER NOT NULL DEFAULT 0 CHECK(balance_chapters IN (0, 1)),
     FOREIGN KEY (course_id) REFERENCES courses(course_id) ON DELETE RESTRICT,
     FOREIGN KEY (created_by) REFERENCES teachers(teacher_id) ON DELETE RESTRICT
 );

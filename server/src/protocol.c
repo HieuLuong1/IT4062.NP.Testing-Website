@@ -122,6 +122,11 @@ void protocolDispatch(ClientSession *client, const char *line, char *resp, size_
                             line, resp, resp_size);
         return;
     }
+    if (!strcmp(cmd, "GET_ATTEMPT_REVIEW")) {
+        exam_session_review(db_get_connection(), client->is_authenticated ? client->user_id : 0,
+                            line, resp, resp_size);
+        return;
+    }
     if (!strcmp(cmd, "START_ATTEMPT")) {
         exam_session_start(db_get_connection(), client->is_authenticated ? client->user_id : 0,
                            line, resp, resp_size);
@@ -192,6 +197,25 @@ void protocolDispatch(ClientSession *client, const char *line, char *resp, size_
     /* ---- Nhóm lệnh Quản lý Ngân hàng câu hỏi (exam_manager.c) ----
      * Lưu ý: client->is_authenticated đã được kiểm tra ở trên; exam_manager.c sẽ kiểm tra tiếp vai trò Giảng viên & quyền sở hữu. */
     if (!strcmp(cmd, "LIST_MY_CHAPTERS")) { manager_handle_list_chapters(db_get_connection(), client, resp, resp_size); return; }
+    if (!strcmp(cmd, "LIST_COURSES")) { manager_handle_list_courses(db_get_connection(), client, resp, resp_size); return; }
+    if (!strcmp(cmd, "CREATE_COURSE")) {
+        /* Cú pháp: CREATE_COURSE|<course_name> */
+        if (nFields != 2 || !*fields[1]) { snprintf(resp, resp_size, "ERR|INVALID_PARAMS"); return; }
+        manager_handle_create_course(db_get_connection(), client, fields[1], resp, resp_size);
+        return;
+    }
+    if (!strcmp(cmd, "TOGGLE_TEACHER_COURSE")) {
+        /* Cú pháp: TOGGLE_TEACHER_COURSE|<course_id>|<0|1> */
+        if (nFields != 3 || !*fields[1] || !*fields[2]) { snprintf(resp, resp_size, "ERR|INVALID_PARAMS"); return; }
+        manager_handle_toggle_teacher_course(db_get_connection(), client, fields[1], fields[2], resp, resp_size);
+        return;
+    }
+    if (!strcmp(cmd, "CREATE_CHAPTER")) {
+        /* Cú pháp: CREATE_CHAPTER|<course_id>|<title> */
+        if (nFields != 3 || !*fields[1] || !*fields[2]) { snprintf(resp, resp_size, "ERR|INVALID_PARAMS"); return; }
+        manager_handle_create_chapter(db_get_connection(), client, fields[1], fields[2], resp, resp_size);
+        return;
+    }
     if (!strcmp(cmd, "LIST_QUESTIONS")) {
         /* Cú pháp: LIST_QUESTIONS|<course_id>|<type>|<difficulty>|<keyword> */
         if (nFields != 5) { snprintf(resp, resp_size, "ERR|INVALID_PARAMS"); return; }
@@ -225,9 +249,17 @@ void protocolDispatch(ClientSession *client, const char *line, char *resp, size_
         return;
     }
     if (!strcmp(cmd, "CREATE_EXAM")) {
-        /* Cú pháp: CREATE_EXAM|<course_id>|<title>|<duration_minute>|<question_count>|<status> */
-        if (nFields != 6) { snprintf(resp, resp_size, "ERR|INVALID_PARAMS"); return; }
-        manager_handle_create_exam(db_get_connection(), client, fields[1], fields[2], fields[3], fields[4], fields[5], resp, resp_size);
+        /* Cú pháp cũ (6 trường): CREATE_EXAM|<course_id>|<title>|<duration>|<q_count>|<status>
+         * Cú pháp mới (13 trường): CREATE_EXAM|<course_id>|<title>|<duration>|<q_count>|<status>|<mode>|<chapter_ids>|<easy>|<medium>|<hard>|<very_hard>|<balance> */
+        if (nFields == 6) {
+            manager_handle_create_exam(db_get_connection(), client, fields[1], fields[2], fields[3], fields[4], fields[5], resp, resp_size);
+        } else if (nFields == 13) {
+            manager_handle_create_exam_ex(db_get_connection(), client, fields[1], fields[2], fields[3], fields[4], fields[5],
+                                          fields[6], fields[7], fields[8], fields[9], fields[10], fields[11], fields[12],
+                                          resp, resp_size);
+        } else {
+            snprintf(resp, resp_size, "ERR|INVALID_PARAMS");
+        }
         return;
     }
     if (!strcmp(cmd, "LIST_MY_SESSIONS")) {
