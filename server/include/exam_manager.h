@@ -72,7 +72,7 @@ void manager_handle_get_question(sqlite3 *db, ClientSession *client, const char 
  * @param resp            Buffer đầu ra: OK|CREATE_QUESTION|<new_question_id> hoặc ERR|...
  * @param resp_size       Dung lượng tối đa của buffer resp.
  */
-void manager_handle_create_question(sqlite3 *db, ClientSession *client, const char *chapter_id_str, const char *q_type, const char *difficulty, const char *content, const char *answers_payload, char *resp, size_t resp_size);
+void manager_handle_create_question(sqlite3 *db, ClientSession *client, const char *chapter_id_str, const char *q_type, const char *difficulty, const char *content, const char *answers_payload, const char *image_name, char *resp, size_t resp_size);
 
 /**
  * @brief Cập nhật nội dung, phân loại và thay mới bộ đáp án cho câu hỏi của chính Giảng viên tạo.
@@ -87,7 +87,7 @@ void manager_handle_create_question(sqlite3 *db, ClientSession *client, const ch
  * @param resp            Buffer đầu ra: OK|UPDATE_QUESTION|<question_id> hoặc ERR|...
  * @param resp_size       Dung lượng tối đa của buffer resp.
  */
-void manager_handle_update_question(sqlite3 *db, ClientSession *client, const char *question_id_str, const char *chapter_id_str, const char *q_type, const char *difficulty, const char *content, const char *answers_payload, char *resp, size_t resp_size);
+void manager_handle_update_question(sqlite3 *db, ClientSession *client, const char *question_id_str, const char *chapter_id_str, const char *q_type, const char *difficulty, const char *content, const char *answers_payload, const char *image_name, char *resp, size_t resp_size);
 
 /**
  * @brief Xóa một câu hỏi do chính Giảng viên tạo (từ chối nếu câu hỏi đã dùng trong bài thi).

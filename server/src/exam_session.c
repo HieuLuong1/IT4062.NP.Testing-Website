@@ -188,6 +188,7 @@ int exam_session_start(sqlite3 *db, int student_id, const char *command,
           "'questions',json((SELECT json_group_array(json(item)) FROM ("
           "SELECT json_object('attempt_question_id',aq.attempt_question_id,'question_id',q.question_id,"
           "'content',q.content,'question_type',q.question_type,"
+          "'image_name',coalesce(q.image_name,''),"
           "'saved_answer',json_object('option_ids',json((SELECT json_group_array(selected_option_id) "
           "FROM answers WHERE attempt_question_id=aq.attempt_question_id AND selected_option_id IS NOT NULL)),"
           "'text',coalesce((SELECT answer_text FROM answers WHERE attempt_question_id=aq.attempt_question_id LIMIT 1),'')),"

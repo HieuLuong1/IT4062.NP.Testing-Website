@@ -1,4 +1,5 @@
 """Worker chạy nền cho các thao tác Ngân hàng câu hỏi của Giảng viên."""
+import traceback
 from PyQt6.QtCore import QThread, pyqtSignal
 
 
@@ -26,6 +27,7 @@ class QuestionBankWorker(QThread):
         """Thực thi fn(*args) ở luồng phụ và phát kết quả qua signal completed."""
         try:
             result = self.fn(*self.args)
-        except Exception:
-            result = {"success": False, "message": "Lỗi kết nối khi xử lý ngân hàng câu hỏi."}
+        except Exception as e:
+            traceback.print_exc()
+            result = {"success": False, "message": f"Lỗi: {type(e).__name__}: {e}"}
         self.completed.emit(result)

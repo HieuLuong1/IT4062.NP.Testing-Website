@@ -1,6 +1,7 @@
 """Trang làm bài: lưu đáp án theo từng câu rồi nộp bằng bộ chấm của server."""
 from datetime import datetime
-from PyQt6.QtCore import Qt, QSize, QTimer, pyqtSignal
+from PyQt6.QtCore import Qt, QSize, QTimer, QThread, pyqtSignal
+from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QPushButton, QScrollArea,
     QFrame, QButtonGroup, QSizePolicy, QLineEdit, QMessageBox,
@@ -8,6 +9,23 @@ from PyQt6.QtWidgets import (
 from ui.theme import apply_theme, PRIMARY
 from workers.room_lobby_worker import RoomLobbyWorker
 from ui.components.custom_inputs import PrimaryButton
+
+
+class ImageFetchWorker(QThread):
+    """Tải lần lượt các ảnh minh họa trên luồng phụ để không làm đơ giao diện."""
+    loaded = pyqtSignal(str, object)  # (image_name, bytes | None)
+
+    def __init__(self, network, image_names, parent=None):
+        super().__init__(parent)
+        self.network = network
+        self.image_names = list(image_names)
+
+    def run(self):
+        for name in self.image_names:
+            if self.isInterruptionRequested():
+                break
+            res = self.network.get_image(name)
+            self.loaded.emit(name, res.get("data") if res.get("success") else None)
 
 
 class AnswerOption(QPushButton):
@@ -73,6 +91,10 @@ class SessionQuestions(QWidget):
         self.suspended = False
         self.remaining_seconds = 0
         self.continue_saving = False
+
+        self._image_labels = {}   # image_name -> list[QLabel]
+        self._image_cache = {}    # image_name -> bytes
+        self._image_worker = None
 
         self.save_timer = QTimer(self)
         self.save_timer.setSingleShot(True)
@@ -145,6 +167,14 @@ class SessionQuestions(QWidget):
         """Chỉ dựng widget từ dữ liệu server; không nhận hoặc suy đoán đáp án đúng."""
         self.save_timer.stop()
         self.deadline_timer.stop()
+        self._image_labels.clear()
+        if self._image_worker is not None:
+            self._image_worker.requestInterruption()
+            self._image_worker.wait()
+            self._image_worker.deleteLater()
+            self._image_worker = None
+        needed_images = []
+
         self.restoring = True
         self.suspended = False
         self.dirty.clear()
@@ -200,6 +230,21 @@ class SessionQuestions(QWidget):
             label.setStyleSheet("color: #334155; font-size: 14px; font-weight: 600;")
             card_layout.addWidget(label)
 
+            img_name = (question.get("image_name") or "").strip()
+            if img_name:
+                img_lbl = QLabel("Đang tải ảnh minh họa…")
+                img_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                img_lbl.setStyleSheet(
+                    "color: #64748b; font-size: 12px; background: #f8fafc; "
+                    "border: 1px dashed #cbd5e1; border-radius: 8px; padding: 8px;"
+                )
+                card_layout.addWidget(img_lbl)
+                self._image_labels.setdefault(img_name, []).append(img_lbl)
+                if img_name in self._image_cache:
+                    self._apply_image_to_label(img_lbl, self._image_cache[img_name])
+                elif img_name not in needed_images:
+                    needed_images.append(img_name)
+
             if question["question_type"] == "short_answer":
                 answer_input = QLineEdit()
                 answer_input.setPlaceholderText("Nhập câu trả lời")
@@ -242,6 +287,12 @@ class SessionQuestions(QWidget):
         self.scroll.setWidget(content)
         self.restoring = False
 
+        if needed_images and self.network is not None:
+            self._image_worker = ImageFetchWorker(self.network, needed_images, self)
+            self._image_worker.loaded.connect(self._on_image_loaded)
+            self._image_worker.finished.connect(self._clear_image_worker)
+            self._image_worker.start()
+
         # Bắt đầu đồng hồ đếm ngược; nếu đã hết hạn thì tự nộp ngay.
         self.remaining_seconds = self._calc_remaining_seconds(attempt)
         self._update_countdown_label()
@@ -249,6 +300,33 @@ class SessionQuestions(QWidget):
             self.deadline_timer.start()
         else:
             self._auto_submit()
+
+    @staticmethod
+    def _apply_image_to_label(lbl, raw_bytes):
+        pix = QPixmap()
+        if raw_bytes and pix.loadFromData(raw_bytes):
+            lbl.setText("")
+            lbl.setStyleSheet("border: 1px solid #e2e8f0; border-radius: 8px; padding: 4px; background: white;")
+            lbl.setPixmap(
+                pix.scaled(
+                    680, 360,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            )
+        else:
+            lbl.setText("Không tải được ảnh minh họa.")
+
+    def _on_image_loaded(self, name, raw_bytes):
+        if raw_bytes:
+            self._image_cache[name] = raw_bytes
+        for lbl in self._image_labels.get(name, []):
+            self._apply_image_to_label(lbl, raw_bytes)
+
+    def _clear_image_worker(self):
+        if self._image_worker is not None:
+            self._image_worker.deleteLater()
+            self._image_worker = None
 
     @staticmethod
     def _calc_remaining_seconds(attempt):
@@ -424,6 +502,11 @@ class SessionQuestions(QWidget):
         self.suspended = True
         self.save_timer.stop()
         self.deadline_timer.stop()
+        if self._image_worker is not None:
+            self._image_worker.requestInterruption()
+            self._image_worker.wait()
+            self._image_worker.deleteLater()
+            self._image_worker = None
         if self.worker is not None:
             self.worker.wait()
         # Khi rời toàn bộ trang/đăng xuất, gửi nốt bản mới nhất đã chụp.

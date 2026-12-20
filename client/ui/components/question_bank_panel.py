@@ -5,12 +5,14 @@ Luồng phối hợp UI <-> Network:
       -> QuestionBankWorker (luồng phụ) -> NetworkClient -> Server C (exam_manager.c)
       -> nhận tín hiệu completed(dict) -> cập nhật bảng / mở QuestionEditorDialog.
 """
+import os
 from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFrame, QLabel, QComboBox, QLineEdit,
     QPushButton, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
     QDialog, QTextEdit, QCheckBox, QButtonGroup, QStackedWidget, QMessageBox,
-    QScrollArea
+    QScrollArea, QFileDialog
 )
 from ui.theme import PRIMARY_BUTTON_STYLE, apply_theme
 from ui.components.clean_controls import CleanComboBox
@@ -201,6 +203,12 @@ class QuestionDetailDialog(QDialog):
                             "border: 1px solid #e2e8f0; border-radius: 8px;")
         root.addWidget(q_box)
 
+        img_name = question.get("image_name", "")
+        if img_name:
+            lbl_img = QLabel(f"Ảnh đính kèm: {img_name}")
+            lbl_img.setStyleSheet("color: #475569; font-size: 12px; font-style: italic;")
+            root.addWidget(lbl_img)
+
         lbl_a = QLabel("Đáp án:")
         lbl_a.setStyleSheet("font-weight: 600; color: #1e3c72;")
         root.addWidget(lbl_a)
@@ -247,23 +255,18 @@ class QuestionDetailDialog(QDialog):
 
 
 class QuestionEditorDialog(QDialog):
-    """Hộp thoại Thêm mới hoặc Chỉnh sửa câu hỏi (hỗ trợ 3 dạng và 4 mức độ khó)."""
+    """Hộp thoại Thêm mới hoặc Chỉnh sửa câu hỏi (hỗ trợ 3 dạng, 4 mức độ khó và ảnh minh họa)."""
 
     def __init__(self, chapters: list[dict], question: dict = None, parent=None):
-        """Khởi tạo form nhập câu hỏi và đáp án.
-
-        Args:
-            chapters: Danh sách chương học GV được dạy để đổ vào ComboBox chọn chương.
-            question: Dict chi tiết câu hỏi (nếu đang mở chế độ Sửa), hoặc None khi Thêm mới.
-            parent:   Widget cha (QuestionBankPanel).
-        Kết quả sau khi người dùng bấm Lưu hợp lệ sẽ nằm ở thuộc tính self.payload.
-        """
         super().__init__(parent)
         self.setObjectName("questionDialog")
         self.setWindowTitle("Sửa câu hỏi" if question else "Thêm câu hỏi mới")
         self.setMinimumWidth(580)
         apply_theme(self)
         self.setStyleSheet(self.styleSheet() + PANEL_SCOPED_STYLE)
+
+        self._image_path = ""
+        self._image_name = (question or {}).get("image_name", "")
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 18)
@@ -285,7 +288,6 @@ class QuestionEditorDialog(QDialog):
             self.cb_type.addItem(v, k)
         for k, (v, _, _) in DIFF_META.items():
             self.cb_diff.addItem(v, k)
-        # Đổi dạng câu hỏi -> tự động đổi giao diện nhập đáp án (trắc nghiệm / điền từ)
         self.cb_type.currentIndexChanged.connect(self._on_type_changed)
         for lbl_txt, box in (("Dạng câu hỏi", self.cb_type), ("Độ khó", self.cb_diff)):
             col = QVBoxLayout()
@@ -310,10 +312,33 @@ class QuestionEditorDialog(QDialog):
         )
         layout.addWidget(self.txt_content)
 
+        # Bước 2B: Đính kèm hình ảnh minh họa (tùy chọn, tối đa 2MB)
+        img_row = QHBoxLayout()
+        img_row.setSpacing(8)
+        self.btn_pick_img = QPushButton("Chọn ảnh…")
+        self.btn_pick_img.clicked.connect(self._pick_image)
+        self.btn_clear_img = QPushButton("Xóa ảnh")
+        self.btn_clear_img.clicked.connect(self._clear_image)
+        self.lbl_img_name = QLabel(self._image_name or "Chưa chọn ảnh")
+        self.lbl_img_name.setStyleSheet("color: #64748b; font-size: 12px;")
+        img_row.addWidget(self.btn_pick_img)
+        img_row.addWidget(self.btn_clear_img)
+        img_row.addWidget(self.lbl_img_name, 1)
+        layout.addLayout(img_row)
+
+        self.lbl_img_preview = QLabel()
+        self.lbl_img_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lbl_img_preview.setMaximumHeight(160)
+        self.lbl_img_preview.setStyleSheet(
+            "border: 1px dashed #cbd5e1; border-radius: 6px; background: #f8fafc;"
+        )
+        self.lbl_img_preview.setVisible(False)
+        layout.addWidget(self.lbl_img_preview)
+
         # Bước 3: QStackedWidget chứa 2 trang nhập đáp án tương ứng với dạng câu hỏi
         self.ans_stack = QStackedWidget()
-        self.ans_stack.addWidget(self._build_choice_page())  # Trang 0: Trắc nghiệm (single/multiple)
-        self.ans_stack.addWidget(self._build_short_page())   # Trang 1: Điền câu trả lời ngắn
+        self.ans_stack.addWidget(self._build_choice_page())
+        self.ans_stack.addWidget(self._build_short_page())
         layout.addWidget(self.ans_stack)
 
         # Bước 4: Hàng nút Hủy / Lưu
@@ -333,8 +358,36 @@ class QuestionEditorDialog(QDialog):
         else:
             self._on_type_changed()
 
+    def _pick_image(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Chọn ảnh minh họa", "", "Images (*.png *.jpg *.jpeg *.webp)"
+        )
+        if not path:
+            return
+        if os.path.getsize(path) > 2 * 1024 * 1024:
+            QMessageBox.warning(self, "Ảnh quá lớn", "Chỉ chấp nhận ảnh tối đa 2MB.")
+            return
+        self._image_path = path
+        self.lbl_img_name.setText(os.path.basename(path))
+        pix = QPixmap(path)
+        if not pix.isNull():
+            self.lbl_img_preview.setPixmap(
+                pix.scaled(
+                    420, 150,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            )
+            self.lbl_img_preview.setVisible(True)
+
+    def _clear_image(self):
+        self._image_path = ""
+        self._image_name = ""
+        self.lbl_img_name.setText("Chưa chọn ảnh")
+        self.lbl_img_preview.clear()
+        self.lbl_img_preview.setVisible(False)
+
     def _build_choice_page(self) -> QWidget:
-        """Tạo trang nhập 4 phương án trắc nghiệm kèm QCheckBox đánh dấu đáp án đúng."""
         page = QWidget()
         box = QVBoxLayout(page)
         box.setContentsMargins(0, 6, 0, 0)
@@ -342,7 +395,6 @@ class QuestionEditorDialog(QDialog):
         self.lbl_choice_hint = QLabel()
         self.lbl_choice_hint.setStyleSheet("font-weight: 600; color: #1e3c72;")
         box.addWidget(self.lbl_choice_hint)
-        # Dùng QButtonGroup để bật/tắt chế độ chọn duy nhất (exclusive) khi đổi giữa 1 và nhiều đáp án
         self.opt_group, self.opt_checks, self.opt_edits = QButtonGroup(self), [], []
         for i in range(4):
             row, chk, edt = QHBoxLayout(), QCheckBox("Đúng"), QLineEdit()
@@ -357,7 +409,6 @@ class QuestionEditorDialog(QDialog):
         return page
 
     def _build_short_page(self) -> QWidget:
-        """Tạo trang nhập danh sách đáp án chấp nhận (mỗi dòng 1 đáp án) cho short_answer."""
         page = QWidget()
         box = QVBoxLayout(page)
         box.setContentsMargins(0, 6, 0, 0)
@@ -376,7 +427,6 @@ class QuestionEditorDialog(QDialog):
         return page
 
     def _on_type_changed(self):
-        """Chuyển trang đáp án và chế độ chọn (1 đúng vs nhiều đúng) theo dạng câu hỏi đang chọn."""
         q_type = self.cb_type.currentData()
         if q_type == "short_answer":
             self.ans_stack.setCurrentIndex(1)
@@ -384,8 +434,9 @@ class QuestionEditorDialog(QDialog):
         self.ans_stack.setCurrentIndex(0)
         is_single = (q_type == "single_choice")
         self.opt_group.setExclusive(is_single)
-        self.lbl_choice_hint.setText("Đánh dấu đúng 1 phương án đúng:" if is_single else "Đánh dấu các phương án đúng:")
-        # Nếu chuyển từ nhiều đáp án sang 1 đáp án mà đang tick nhiều ô -> giữ ô đầu tiên
+        self.lbl_choice_hint.setText(
+            "Đánh dấu đúng 1 phương án đúng:" if is_single else "Đánh dấu các phương án đúng:"
+        )
         if is_single:
             kept = False
             for chk in self.opt_checks:
@@ -394,11 +445,16 @@ class QuestionEditorDialog(QDialog):
                 kept = kept or chk.isChecked()
 
     def _fill_existing(self, q: dict):
-        """Điền sẵn dữ liệu của câu hỏi cũ vào form khi mở chế độ Sửa."""
-        for combo, val in ((self.cb_chapter, q["chapter_id"]), (self.cb_type, q["question_type"]), (self.cb_diff, q["difficulty"])):
+        for combo, val in (
+            (self.cb_chapter, q["chapter_id"]),
+            (self.cb_type, q["question_type"]),
+            (self.cb_diff, q["difficulty"]),
+        ):
             if (idx := combo.findData(val)) >= 0:
                 combo.setCurrentIndex(idx)
         self.txt_content.setPlainText(q.get("content", ""))
+        self._image_name = q.get("image_name", "")
+        self.lbl_img_name.setText(self._image_name or "Chưa chọn ảnh")
         self._on_type_changed()
         answers = q.get("answers", [])
         if q["question_type"] == "short_answer":
@@ -409,21 +465,32 @@ class QuestionEditorDialog(QDialog):
                 self.opt_checks[i].setChecked(bool(ans.get("is_correct")))
 
     def _on_save(self):
-        """Kiểm tra hợp lệ dữ liệu trên form, đóng gói vào self.payload rồi đóng Dialog."""
         content = " ".join(self.txt_content.toPlainText().split())
         if self.cb_chapter.count() == 0 or len(content) < 3:
             QMessageBox.warning(self, "Thiếu thông tin", "Vui lòng chọn chương và nhập nội dung (>= 3 ký tự).")
             return
         q_type = self.cb_type.currentData()
         if q_type == "short_answer":
-            answers = [{"is_correct": True, "text": ln.strip()} for ln in self.txt_short.toPlainText().splitlines() if ln.strip()]
+            answers = [
+                {"is_correct": True, "text": ln.strip()}
+                for ln in self.txt_short.toPlainText().splitlines()
+                if ln.strip()
+            ]
             if not answers:
                 QMessageBox.warning(self, "Thiếu đáp án", "Vui lòng nhập ít nhất 1 đáp án đúng.")
                 return
         else:
-            answers = [{"is_correct": c.isChecked(), "text": e.text().strip()} for c, e in zip(self.opt_checks, self.opt_edits) if e.text().strip()]
+            answers = [
+                {"is_correct": c.isChecked(), "text": e.text().strip()}
+                for c, e in zip(self.opt_checks, self.opt_edits)
+                if e.text().strip()
+            ]
             correct = sum(1 for a in answers if a["is_correct"])
-            if len(answers) < 2 or (q_type == "single_choice" and correct != 1) or (q_type == "multiple_choice" and correct < 1):
+            if (
+                len(answers) < 2
+                or (q_type == "single_choice" and correct != 1)
+                or (q_type == "multiple_choice" and correct < 1)
+            ):
                 QMessageBox.warning(self, "Sai phương án", "Kiểm tra lại số phương án (>= 2) và số đáp án đúng.")
                 return
         self.payload = {
@@ -432,6 +499,8 @@ class QuestionEditorDialog(QDialog):
             "difficulty": self.cb_diff.currentData(),
             "content": content,
             "answers": answers,
+            "image_path": self._image_path,
+            "image_name": self._image_name,
         }
         self.accept()
 
@@ -440,12 +509,6 @@ class QuestionBankPanel(QWidget):
     """Tab Ngân hàng câu hỏi nhúng trong TeacherView (lọc, xem, thêm, sửa, xóa câu hỏi)."""
 
     def __init__(self, network, parent=None):
-        """Dựng giao diện bộ lọc và bảng câu hỏi; chưa gọi mạng ngay để tránh gọi sai vai trò khi tab ẩn.
-
-        Args:
-            network: Đối tượng NetworkClient dùng chung trên phiên đăng nhập của Giảng viên.
-            parent:  Widget cha (TeacherView).
-        """
         super().__init__(parent)
         self.network, self.worker, self.chapters, self.questions = network, None, [], []
         self._reload_after_request = False
@@ -479,7 +542,7 @@ class QuestionBankPanel(QWidget):
         header.addWidget(self.btn_add)
         root.addLayout(header)
 
-        # Bước 2: Thẻ bộ lọc 2 hàng thoáng (tránh bóp chật ô tìm kiếm ở màn hình 960px)
+        # Bước 2: Thẻ bộ lọc 2 hàng thoáng
         filter_card = QFrame()
         filter_card.setObjectName("qbFilterCard")
         fbox = QVBoxLayout(filter_card)
@@ -535,7 +598,6 @@ class QuestionBankPanel(QWidget):
 
         root.addWidget(filter_card)
 
-        # Hàng trạng thái + mẹo sử dụng
         status_row = QHBoxLayout()
         self.lbl_status = QLabel("")
         self.lbl_status.setStyleSheet("color: #64748b; font-size: 13px;")
@@ -546,7 +608,7 @@ class QuestionBankPanel(QWidget):
         status_row.addWidget(lbl_tip)
         root.addLayout(status_row)
 
-        # Bước 3: Thẻ bảng câu hỏi (tỷ lệ cột hợp lý, không cắt badge hay nút)
+        # Bước 3: Thẻ bảng câu hỏi
         table_card = QFrame()
         table_card.setObjectName("qbTableCard")
         table_lay = QVBoxLayout(table_card)
@@ -587,7 +649,6 @@ class QuestionBankPanel(QWidget):
         root.addWidget(table_card, 1)
 
     def activate(self):
-        """Được TeacherView gọi khi tab mở lên: nạp danh sách chương lần đầu rồi tải câu hỏi."""
         if self.network is None:
             return
         if not self.chapters:
@@ -596,11 +657,9 @@ class QuestionBankPanel(QWidget):
             self.reload_questions()
 
     def deactivate(self):
-        """Hook khi chuyển sang tab khác (giữ API đồng bộ với TeacherRooms)."""
         pass
 
     def _reset_filters(self):
-        """Đưa các bộ lọc về mặc định và tải lại toàn bộ câu hỏi."""
         self.cb_course.setCurrentIndex(0)
         self.cb_type.setCurrentIndex(0)
         self.cb_diff.setCurrentIndex(0)
@@ -608,7 +667,6 @@ class QuestionBankPanel(QWidget):
         self.reload_questions()
 
     def reload_questions(self):
-        """Đọc giá trị bộ lọc hiện tại trên UI và gửi lệnh LIST_QUESTIONS qua worker nền."""
         if self.network is None or self.closing:
             return
         self.lbl_status.setStyleSheet("color: #64748b; font-size: 13px;")
@@ -622,8 +680,26 @@ class QuestionBankPanel(QWidget):
             callback=self._on_questions_loaded,
         )
 
+    def _save_with_optional_image(self, is_update: bool, qid: int, p: dict):
+        img_name = p.get("image_name", "")
+        img_path = p.get("image_path", "")
+        if img_path:
+            up = self.network.upload_image(img_path)
+            if not up.get("success"):
+                return up
+            img_name = up["image_name"]
+
+        if is_update:
+            return self.network.update_question(
+                qid, p["chapter_id"], p["question_type"], p["difficulty"],
+                p["content"], p["answers"], img_name
+            )
+        return self.network.create_question(
+            p["chapter_id"], p["question_type"], p["difficulty"],
+            p["content"], p["answers"], img_name
+        )
+
     def _run_worker(self, fn, *args, callback):
-        """Khởi chạy 1 yêu cầu mạng trên luồng phụ và khóa tạm các nút thao tác để tránh bấm trùng."""
         if self.worker is not None:
             return
         self.btn_add.setEnabled(False)
@@ -635,18 +711,19 @@ class QuestionBankPanel(QWidget):
         self.worker.start()
 
     def _cleanup_worker(self):
-        """Giải phóng QThread sau khi chạy xong và mở lại các nút điều khiển."""
         if self.worker is not None:
             self.worker.deleteLater()
             self.worker = None
         self.btn_add.setEnabled(True)
         self.btn_filter.setEnabled(True)
         self.btn_reset.setEnabled(True)
-        # Quyết định tải tiếp / gửi sửa sau khi đã dọn worker, không nối finished trong callback kết quả.
         if self._pending_edit_args is not None and not self.closing:
-            args = self._pending_edit_args
+            qid, payload = self._pending_edit_args
             self._pending_edit_args = None
-            self._run_worker(self.network.update_question, *args, callback=self._on_mutation_done)
+            self._run_worker(
+                self._save_with_optional_image, True, qid, payload,
+                callback=self._on_mutation_done
+            )
             return
         reload_needed = self._reload_after_request
         self._reload_after_request = False
@@ -654,7 +731,6 @@ class QuestionBankPanel(QWidget):
             self.reload_questions()
 
     def _on_chapters_loaded(self, res: dict):
-        """Đổ danh sách môn học vào ComboBox lọc, sau đó tự động tải tiếp danh sách câu hỏi."""
         if not res.get("success"):
             self.lbl_status.setText(res.get("message", "Không tải được danh sách môn học."))
             return
@@ -668,11 +744,9 @@ class QuestionBankPanel(QWidget):
                 seen.add(ch["course_id"])
                 self.cb_course.addItem(ch["course_name"], ch["course_id"])
         self.cb_course.blockSignals(False)
-        # _cleanup_worker sẽ tải câu hỏi ngay sau khi yêu cầu tải chương kết thúc.
         self._reload_after_request = True
 
     def _on_questions_loaded(self, res: dict):
-        """Nhận danh sách câu hỏi từ Server và gọi _render_table() hiển thị lên bảng."""
         if not res.get("success"):
             self.lbl_status.setStyleSheet("color: #b91c1c; font-size: 13px;")
             self.lbl_status.setText(res.get("message", "Không tải được câu hỏi."))
@@ -683,7 +757,6 @@ class QuestionBankPanel(QWidget):
         self._render_table()
 
     def _render_table(self):
-        """Vẽ lại từng dòng câu hỏi, badge màu theo độ khó và nút Sửa/Xóa vừa vặn không bị cắt."""
         self.table.setRowCount(0)
         self.table.setRowCount(len(self.questions))
         for row, q in enumerate(self.questions):
@@ -709,7 +782,6 @@ class QuestionBankPanel(QWidget):
             author_item.setToolTip(q["author_name"])
             self.table.setItem(row, 5, author_item)
 
-            # Badge màu phân biệt 4 mức độ khó (đặt min-width để không bị cắt chữ)
             d_txt, fg, bg = DIFF_META.get(q["difficulty"], (q["difficulty"], "#334155", "#f1f5f9"))
             badge = QLabel(d_txt)
             badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -724,7 +796,6 @@ class QuestionBankPanel(QWidget):
             bl.addWidget(badge, alignment=Qt.AlignmentFlag.AlignCenter)
             self.table.setCellWidget(row, 4, bwrap)
 
-            # Nút Sửa / Xóa kích thước gọn chuẩn bảng
             awrap = QWidget()
             al = QHBoxLayout(awrap)
             al.setContentsMargins(6, 6, 6, 6)
@@ -757,14 +828,12 @@ class QuestionBankPanel(QWidget):
                 self.table.setRowHeight(row, 56)
 
     def _on_row_double_clicked(self, row: int, _col: int):
-        """Nhấp đúp vào dòng bất kỳ để tải chi tiết và mở hộp thoại xem đầy đủ."""
         if not 0 <= row < len(self.questions) or self.network is None:
             return
         qid = self.questions[row]["question_id"]
         self._run_worker(self.network.get_question, qid, callback=self._on_detail_for_preview)
 
     def _on_detail_for_preview(self, res: dict):
-        """Hiển thị hộp thoại xem chi tiết; nếu GV bấm Chỉnh sửa thì mở QuestionEditorDialog."""
         if not res.get("success"):
             QMessageBox.warning(self, "Lỗi", res.get("message", "Không tải được chi tiết câu hỏi."))
             return
@@ -775,39 +844,34 @@ class QuestionBankPanel(QWidget):
             self._open_edit_dialog(q)
 
     def _open_create_dialog(self):
-        """Mở hộp thoại thêm mới câu hỏi và gửi CREATE_QUESTION nếu người dùng bấm Lưu."""
         if not self.chapters:
             QMessageBox.information(self, "Thông báo", "Chưa có chương học để thêm câu hỏi.")
             return
         dlg = QuestionEditorDialog(self.chapters, parent=self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
-            p = dlg.payload
             self._run_worker(
-                self.network.create_question,
-                p["chapter_id"], p["question_type"], p["difficulty"], p["content"], p["answers"],
+                self._save_with_optional_image, False, 0, dlg.payload,
                 callback=self._on_mutation_done,
             )
 
     def _on_detail_for_edit(self, res: dict):
-        """Nhận chi tiết câu hỏi từ GET_QUESTION và mở hộp thoại Sửa."""
         if not res.get("success"):
             QMessageBox.warning(self, "Lỗi", res.get("message", "Không tải được chi tiết câu hỏi."))
             return
         self._open_edit_dialog(res["question"])
 
     def _open_edit_dialog(self, q: dict):
-        """Mở hộp thoại Sửa với dữ liệu câu hỏi đã tải, sau đó gửi UPDATE_QUESTION."""
         dlg = QuestionEditorDialog(self.chapters, question=q, parent=self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
-            p = dlg.payload
-            args = (q["question_id"], p["chapter_id"], p["question_type"], p["difficulty"], p["content"], p["answers"])
             if self.worker is not None:
-                self._pending_edit_args = args
+                self._pending_edit_args = (q["question_id"], dlg.payload)
             else:
-                self._run_worker(self.network.update_question, *args, callback=self._on_mutation_done)
+                self._run_worker(
+                    self._save_with_optional_image, True, q["question_id"], dlg.payload,
+                    callback=self._on_mutation_done,
+                )
 
     def _confirm_delete(self, qid: int):
-        """Hỏi xác nhận trước khi gửi lệnh DELETE_QUESTION."""
         if QMessageBox.question(
             self, "Xác nhận xóa", f"Bạn có chắc muốn xóa câu hỏi #{qid}?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -815,7 +879,6 @@ class QuestionBankPanel(QWidget):
             self._run_worker(self.network.delete_question, qid, callback=self._on_mutation_done)
 
     def _on_mutation_done(self, res: dict):
-        """Xử lý kết quả sau khi Thêm / Sửa / Xóa: báo thành công và tự tải lại bảng."""
         if not res.get("success"):
             QMessageBox.warning(self, "Không thành công", res.get("message", "Thao tác thất bại."))
             return
@@ -824,7 +887,6 @@ class QuestionBankPanel(QWidget):
         self._reload_after_request = True
 
     def wait_for_request(self):
-        """Chờ worker nền kết thúc an toàn trước khi đóng cửa sổ TeacherView."""
         self.closing = True
         if self.worker is not None:
             self.worker.wait()

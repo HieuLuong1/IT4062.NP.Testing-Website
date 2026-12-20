@@ -49,6 +49,20 @@ class NetworkClient:
         with self._request_lock:
             return self._send_command_locked(raw_cmd)
 
+    def _read_line_locked(self) -> str:
+        """Đọc đúng 1 dòng UTF-8 kết thúc bằng '\\n' (chỉ gọi khi đang giữ _request_lock)."""
+        while b"\n" not in self._recv_buffer:  # Một lần recv có thể chưa nhận đủ bản tin.
+            chunk = self.sock.recv(1024)  # Nhận tối đa 1024 byte, không bảo đảm đủ một dòng.
+            if not chunk:  # recv trả b"" nghĩa là đầu bên kia đã đóng kết nối.
+                raise ConnectionResetError("Server đã đóng kết nối")
+            self._recv_buffer += chunk  # Ghép byte trước; tránh giải mã giữa một ký tự UTF-8.
+            if len(self._recv_buffer) > 65536:  # Chặn phản hồi quá lớn trước khi buffer tăng mãi.
+                raise ValueError("Phản hồi vượt giới hạn 64 KiB")
+        line, self._recv_buffer = self._recv_buffer.split(b"\n", 1)
+        decoded = line.decode("utf-8").rstrip("\r")
+        print(f"[Server -> Client] {decoded}", flush=True)
+        return decoded
+
     def _send_command_locked(self, raw_cmd: str) -> str:
         """Gửi/nhận một dòng; chỉ gọi khi send_command() đang giữ request lock."""
         if not self.sock:
@@ -58,20 +72,10 @@ class NetworkClient:
         try:
             message = raw_cmd.strip() + "\n"
             print(f"[Client -> Server] {message.strip()}", flush=True)
-            self.sock.sendall(message.encode("utf-8")) #chuyển chuỗi chữ sang dãy byte
+            self.sock.sendall(message.encode("utf-8"))  # chuyển chuỗi chữ sang dãy byte
 
             # 2. Nhận dòng phản hồi từ Server
-            while b"\n" not in self._recv_buffer:  # Một lần recv có thể chưa nhận đủ bản tin.
-                chunk = self.sock.recv(1024)  # Nhận tối đa 1024 byte, không bảo đảm đủ một dòng.
-                if not chunk:  # recv trả b"" nghĩa là đầu bên kia đã đóng kết nối.
-                    raise ConnectionResetError("Server đã đóng kết nối")
-                self._recv_buffer += chunk  # Ghép byte trước; tránh giải mã giữa một ký tự UTF-8.
-                if len(self._recv_buffer) > 65536:  # Chặn phản hồi quá lớn trước khi buffer tăng mãi.
-                    raise ValueError("Phản hồi vượt giới hạn 64 KiB")
-
-            line, self._recv_buffer = self._recv_buffer.split(b"\n", 1)
-            print(f"[Server -> Client] {line.decode('utf-8').rstrip(chr(13))}", flush=True)
-            return line.decode("utf-8").rstrip("\r")
+            return self._read_line_locked()
         except socket.timeout:
             self.close()
             return "ERR|TIMEOUT"  # Đã gửi chưa chắc chưa lưu; không tự gửi CREATE_ROOM lại.
@@ -255,8 +259,6 @@ class NetworkClient:
             except Exception:
                 pass  # Đóng socket theo cách best-effort; vẫn xóa tham chiếu ở dòng sau.
             self.sock = None
-
-
 
     def create_room(self, name: str, room_type: str, visibility: str) -> dict:
         """Kiểm tra dữ liệu, gửi CREATE_ROOM và chuyển phản hồi thành dictionary.
@@ -512,6 +514,97 @@ class NetworkClient:
             }
         return {"success": False, "message": self._map_error(parts, "Không thể tải dữ liệu chi tiết phòng thi.")}
 
+    def upload_image(self, file_path: str) -> dict:
+        """Gửi ảnh thô lên Server: UPLOAD_IMAGE|<ext>|<size> -> raw bytes -> OK|UPLOAD_IMAGE|<name>."""
+        if not self.sock:
+            return {"success": False, "message": "Kết nối đã đóng. Vui lòng đăng nhập lại."}
+        if not file_path or not os.path.isfile(file_path):
+            return {"success": False, "message": "Không tìm thấy file ảnh."}
+
+        ext = os.path.splitext(file_path)[1].lstrip(".").lower()
+        if ext not in ("png", "jpg", "jpeg", "webp"):
+            return {"success": False, "message": "Chỉ hỗ trợ ảnh png, jpg, jpeg, webp."}
+
+        with open(file_path, "rb") as f:
+            raw = f.read()
+        if not raw or len(raw) > 2 * 1024 * 1024:
+            return {"success": False, "message": "Ảnh phải lớn hơn 0 byte và tối đa 2MB."}
+
+        with self._request_lock:
+            old_timeout = self.sock.gettimeout()
+            try:
+                self.sock.settimeout(15.0)
+                # 1. Gửi header báo loại ảnh & kích thước
+                header_resp = self._send_command_locked(f"UPLOAD_IMAGE|{ext}|{len(raw)}")
+                parts = header_resp.split("|")
+                if len(parts) < 3 or parts[:2] != ["OK", "READY_FOR_IMAGE"]:
+                    return {"success": False, "message": self._map_error(parts, header_resp)}
+
+                # 2. Bắn thẳng raw bytes ảnh
+                self.sock.sendall(raw)
+
+                # 3. Đọc dòng xác nhận Server đã ghi đủ file
+                done_resp = self._read_line_locked()
+                done_parts = done_resp.split("|")
+                if len(done_parts) >= 3 and done_parts[:2] == ["OK", "UPLOAD_IMAGE"]:
+                    return {"success": True, "image_name": done_parts[2]}
+                return {"success": False, "message": self._map_error(done_parts, done_resp)}
+            except socket.timeout:
+                self.close()
+                return {"success": False, "message": "Hết thời gian chờ khi tải ảnh lên."}
+            except Exception as e:
+                self.close()
+                return {"success": False, "message": f"Lỗi tải ảnh lên: {e}"}
+            finally:
+                if self.sock:
+                    self.sock.settimeout(old_timeout)
+
+    def get_image(self, image_name: str) -> dict:
+        """Tải ảnh thô từ Server: GET_IMAGE|<image_name> -> OK|IMAGE|<size> -> raw bytes."""
+        if not self.sock:
+            return {"success": False, "message": "Kết nối đã đóng. Vui lòng đăng nhập lại."}
+        if not image_name or ".." in image_name or "/" in image_name or "\\" in image_name:
+            return {"success": False, "message": "Tên ảnh không hợp lệ."}
+
+        with self._request_lock:
+            old_timeout = self.sock.gettimeout()
+            try:
+                self.sock.settimeout(15.0)
+                # 1. Gửi lệnh xin ảnh và nhận dòng header kích thước
+                resp = self._send_command_locked(f"GET_IMAGE|{image_name}")
+                parts = resp.split("|")
+                if len(parts) != 3 or parts[:2] != ["OK", "IMAGE"] or not parts[2].isdigit():
+                    return {"success": False, "message": self._map_error(parts, resp)}
+
+                size = int(parts[2])
+                if size <= 0 or size > 2 * 1024 * 1024:
+                    return {"success": False, "message": "Kích thước ảnh từ server không hợp lệ."}
+
+                # 2. Lấy đủ đúng `size` byte (ưu tiên phần byte đã nằm sẵn trong _recv_buffer)
+                buf = bytearray()
+                if self._recv_buffer:
+                    take = min(size, len(self._recv_buffer))
+                    buf.extend(self._recv_buffer[:take])
+                    self._recv_buffer = self._recv_buffer[take:]
+
+                while len(buf) < size:
+                    need = min(4096, size - len(buf))
+                    chunk = self.sock.recv(need)
+                    if not chunk:
+                        raise ConnectionResetError("Server đã đóng kết nối khi đang gửi ảnh")
+                    buf.extend(chunk)
+
+                return {"success": True, "image_name": image_name, "data": bytes(buf)}
+            except socket.timeout:
+                self.close()
+                return {"success": False, "message": "Hết thời gian chờ khi tải ảnh."}
+            except Exception as e:
+                self.close()
+                return {"success": False, "message": f"Lỗi tải ảnh: {e}"}
+            finally:
+                if self.sock:
+                    self.sock.settimeout(old_timeout)
+
     @staticmethod
     def save_room_detail_csv(path: str, max_q: int, records: list[dict]) -> None:
         with open(path, mode="w", newline="", encoding="utf-8-sig") as f:
@@ -703,14 +796,6 @@ class NetworkClient:
         return {"success": False, "message": self._map_error(parts, "Không thể tải danh sách câu hỏi.")}
 
     def get_question(self, question_id: int) -> dict:
-        """Lấy chi tiết nội dung và danh sách đáp án của 1 câu hỏi theo ID (dùng khi mở form Sửa).
-
-        Args:
-            question_id: ID câu hỏi (> 0).
-        Returns:
-            {"success": True, "question": {"question_id", "chapter_id", "question_type", "difficulty", "content", "answers"}}
-            hoặc {"success": False, "message": str}.
-        """
         if not isinstance(question_id, int) or question_id <= 0:
             return {"success": False, "message": "Mã câu hỏi không hợp lệ."}
         parts = self._lobby_send(f"GET_QUESTION|{question_id}").split("|")
@@ -725,13 +810,16 @@ class NetworkClient:
                 elif "~" in item:
                     flag, txt = item.split("~", 1)
                     answers.append({"is_correct": flag == "1", "text": txt})
+            image_name = parts[8].strip() if len(parts) >= 9 else ""
             return {"success": True, "question": {
                 "question_id": int(parts[2]), "chapter_id": int(parts[3]), "question_type": q_type,
                 "difficulty": parts[5], "content": parts[6], "answers": answers,
+                "image_name": image_name,
             }}
         return {"success": False, "message": self._map_error(parts, "Không thể tải chi tiết câu hỏi.")}
-
-    def _save_question(self, cmd: str, chapter_id: int, q_type: str, difficulty: str, content: str, answers: list[dict], question_id: int = 0) -> dict:
+    def _save_question(self, cmd: str, chapter_id: int, q_type: str, difficulty: str,
+                       content: str, answers: list[dict], question_id: int = 0,
+                       image_name: str = "") -> dict:
         """Hàm dùng chung để kiểm tra dữ liệu và gửi lệnh CREATE_QUESTION hoặc UPDATE_QUESTION.
 
         Args:
@@ -742,6 +830,7 @@ class NetworkClient:
             content:     Nội dung câu hỏi (sẽ được gom khoảng trắng về 1 dòng).
             answers:     Danh sách phương án/đáp án từ UI.
             question_id: ID câu hỏi cần sửa (bằng 0 khi tạo mới).
+            image_name:  Tên file ảnh minh họa đã upload (rỗng nếu không có ảnh).
         Returns:
             {"success": True, "question_id": int, "message": str} hoặc {"success": False, "message": str}.
         """
@@ -751,19 +840,27 @@ class NetworkClient:
         ok, payload = self._encode_q_answers(q_type, answers)
         if not ok:
             return {"success": False, "message": payload}
-        wire = f"{cmd}|{int(question_id)}|{int(chapter_id)}|{q_type}|{difficulty}|{clean}|{payload}" if question_id else f"{cmd}|{int(chapter_id)}|{q_type}|{difficulty}|{clean}|{payload}"
+        img = (image_name or "").strip()
+        if question_id:
+            wire = f"{cmd}|{int(question_id)}|{int(chapter_id)}|{q_type}|{difficulty}|{clean}|{payload}|{img}"
+        else:
+            wire = f"{cmd}|{int(chapter_id)}|{q_type}|{difficulty}|{clean}|{payload}|{img}"
         parts = self._lobby_send(wire).split("|")
         if len(parts) >= 3 and parts[:2] == ["OK", cmd]:
             return {"success": True, "question_id": int(parts[2]), "message": "Đã lưu câu hỏi thành công."}
         return {"success": False, "message": self._map_error(parts, "Không thể lưu câu hỏi.")}
 
-    def create_question(self, chapter_id: int, q_type: str, difficulty: str, content: str, answers: list[dict]) -> dict:
+    def create_question(self, chapter_id: int, q_type: str, difficulty: str,
+                        content: str, answers: list[dict], image_name: str = "") -> dict:
         """Thêm câu hỏi mới (gọi qua _save_question). Trả về dict kết quả kèm question_id mới."""
-        return self._save_question("CREATE_QUESTION", chapter_id, q_type, difficulty, content, answers)
+        return self._save_question("CREATE_QUESTION", chapter_id, q_type, difficulty,
+                                   content, answers, image_name=image_name)
 
-    def update_question(self, question_id: int, chapter_id: int, q_type: str, difficulty: str, content: str, answers: list[dict]) -> dict:
+    def update_question(self, question_id: int, chapter_id: int, q_type: str, difficulty: str,
+                        content: str, answers: list[dict], image_name: str = "") -> dict:
         """Cập nhật câu hỏi thuộc sở hữu của Giảng viên (gọi qua _save_question)."""
-        return self._save_question("UPDATE_QUESTION", chapter_id, q_type, difficulty, content, answers, question_id=question_id)
+        return self._save_question("UPDATE_QUESTION", chapter_id, q_type, difficulty,
+                                   content, answers, question_id=question_id, image_name=image_name)
 
     def delete_question(self, question_id: int) -> dict:
         """Xóa câu hỏi thuộc sở hữu của Giảng viên (Server từ chối nếu câu hỏi đã dùng trong bài thi).

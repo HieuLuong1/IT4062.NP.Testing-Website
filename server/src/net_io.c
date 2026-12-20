@@ -6,6 +6,15 @@
 void sessionReset(ClientSession *client){
     // Nếu không tồn tại client hoặc *client = NULL
     if(!client) return; 
+    if(client->bin_fp){
+        fclose(client->bin_fp);
+        client->bin_fp = NULL;
+    }
+    if(client->binaryMode && client->binaryRemaining > 0 && client->imageName[0] != '\0'){
+        char path[512] = {0};
+        snprintf(path, sizeof(path), "%s/%s", IMAGE_DIR_PATH, client->imageName);
+        remove(path);
+    }
     memset(client, 0, sizeof(ClientSession));
     client->fd = -1;
 }
@@ -96,7 +105,7 @@ int sessionHandleStream(ClientSession *client){
         client->recv_buf[client->recv_len] = '\0';
         // Tìm kiếm kí tự xuống dòng trong xử lí truyền dòng. Nếu không thấy là bị tách gói, bỏ qua
         // Đối với trường hợp dính gói: sử dụng vòng lặp while để xử lí từng \n 
-        char *nl;
+        /*char *nl;
         while((nl = strchr(client->recv_buf, '\n')) != NULL){
             // Tìm vị trí đó rồi gán '\0' để tách ra 1 câu 
             int drop = (int)(nl - client->recv_buf) + 1;
@@ -111,7 +120,60 @@ int sessionHandleStream(ClientSession *client){
             if(client->recv_len > 0) memmove(client->recv_buf, nl + 1, (size_t)client->recv_len);
             // Đặt kí tự kết thúc ở cuối xâu
             client->recv_buf[client->recv_len] = '\0';
-        } 
+        } */
+        // Xử lí khi thêm chức năng gửi hình ảnh là file nhị phân 
+        while(client->recv_len > 0){
+            if(client->binaryMode){
+                size_t take = (size_t)client->recv_len;
+                if(take > client->binaryRemaining){
+                    take = client->binaryRemaining;
+                }
+                if(client->bin_fp && fwrite(client->recv_buf, 1, take, client->bin_fp) != take){
+                    fclose(client->bin_fp);
+                    client->bin_fp = NULL;
+                    client->binaryMode = 0;
+                    client->binaryRemaining = 0;
+                    if(queueLine(client, "ERR|IMAGE_WRITE_FAILED") < 0) return -1;
+                    return -1;
+                }
+                client->binaryRemaining -= take;
+                client->recv_len -= (int)take;
+                if(client->recv_len > 0){
+                    memmove(client->recv_buf, client->recv_buf + take, (size_t)client->recv_len);
+                }
+                client->recv_buf[client->recv_len] = '\0';
+                // Đã nhận đủ toàn bộ byte ảnh
+                if(client->binaryRemaining == 0){
+                    if(client->bin_fp){
+                        fclose(client->bin_fp);
+                        client->bin_fp = NULL;
+                    }
+                    client->binaryMode = 0;
+                    char ok_msg[320];
+                    snprintf(ok_msg, sizeof(ok_msg), "OK|UPLOAD_IMAGE|%s", client->imageName);
+                    client->imageName[0] = '\0';
+                    if(queueLine(client, ok_msg) < 0) return -1;
+                }
+            }
+            else{
+                char* nl = strchr(client->recv_buf, '\n');
+                if(!nl) break;
+                int drop = (int)(nl - client->recv_buf) + 1;
+                *nl = '\0';
+                client->recv_buf[strcspn(client->recv_buf, "\r")] = '\0';
+                if(client->recv_buf[0] != '\0'){
+                    char resp[BUFFER_SIZE] = {0};
+                    protocolDispatch(client, client->recv_buf, resp, sizeof(resp));
+                    if(resp[0] != '\0' && queueLine(client, resp) < 0) return -1;
+                }
+                client->recv_len -= drop;
+                if(client->recv_len > 0){
+                    memmove(client->recv_buf, nl + 1, (size_t)client->recv_len);
+                }
+                client->recv_buf[client->recv_len] = '\0';
+                // Nếu lệnh vừa chạy bật binaryMode = 1, vòng while ngoài sẽ tự nhảy vào nhánh binary ở lượt kế tiếp
+            }
+        }
     }
     return 1;
 }

@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS questions (
     chapter_id INTEGER NOT NULL,
     created_by INTEGER NOT NULL,
     content TEXT NOT NULL,
+    image_name TEXT DEFAULT NULL, -- bổ sung Hiếu
     question_type TEXT NOT NULL CHECK(question_type IN ('single_choice', 'multiple_choice', 'short_answer')),
     difficulty TEXT NOT NULL CHECK(difficulty IN ('easy', 'medium', 'hard', 'very_hard')),
     created_at TEXT DEFAULT (datetime('now', 'localtime')),
@@ -159,3 +160,4 @@ CREATE TABLE IF NOT EXISTS special_events (
     FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE,
     FOREIGN KEY (attempt_id) REFERENCES attempts(attempt_id) ON DELETE CASCADE
 );
+

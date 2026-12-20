@@ -342,7 +342,7 @@ void manager_handle_get_question(sqlite3 *db, ClientSession *client, const char 
     /* Bước 1: Kiểm tra ID và đọc phần đầu câu hỏi (chỉ cho xem nếu thuộc môn GV phụ trách) */
     int qid = 0;
     if (parse_non_neg_int(question_id_str, &qid) != 0 || qid <= 0) { snprintf(resp, resp_size, "ERR|INVALID_PARAMS|Ma cau hoi khong hop le"); return; }
-    const char *q_sql = "SELECT q.chapter_id, q.question_type, q.difficulty, q.content FROM questions q JOIN chapters ch ON ch.chapter_id=q.chapter_id JOIN teacher_courses tc ON tc.course_id=ch.course_id WHERE q.question_id=? AND tc.teacher_id=? LIMIT 1;";
+    const char *q_sql = "SELECT q.chapter_id, q.question_type, q.difficulty, q.content, coalesce(q.image_name,'') FROM questions q JOIN chapters ch ON ch.chapter_id=q.chapter_id JOIN teacher_courses tc ON tc.course_id=ch.course_id WHERE q.question_id=? AND tc.teacher_id=? LIMIT 1;";
     sqlite3_stmt *stmt = NULL;
     if (sqlite3_prepare_v2(db, q_sql, -1, &stmt, NULL) != SQLITE_OK) { snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Loi truy van chi tiet"); return; }
     sqlite3_bind_int(stmt, 1, qid);
@@ -350,10 +350,11 @@ void manager_handle_get_question(sqlite3 *db, ClientSession *client, const char 
     if (sqlite3_step(stmt) != SQLITE_ROW) { sqlite3_finalize(stmt); snprintf(resp, resp_size, "ERR|QUESTION_NOT_FOUND|Khong tim thay cau hoi"); return; }
 
     int chapter_id = sqlite3_column_int(stmt, 0);
-    char q_type[32] = {0}, diff[32] = {0}, content[2048] = {0};
+    char q_type[32] = {0}, diff[32] = {0}, content[2048] = {0}, image_name[256] = {0};
     if (sqlite3_column_text(stmt, 1)) strncpy(q_type, (const char *)sqlite3_column_text(stmt, 1), sizeof(q_type) - 1);
     if (sqlite3_column_text(stmt, 2)) strncpy(diff, (const char *)sqlite3_column_text(stmt, 2), sizeof(diff) - 1);
     sanitize_wire_text((const char *)sqlite3_column_text(stmt, 3), content, sizeof(content));
+    sanitize_wire_text((const char *)sqlite3_column_text(stmt, 4), image_name, sizeof(image_name));
     sqlite3_finalize(stmt);
 
     /* Bước 2: Dựa vào q_type để đọc bảng đáp án tương ứng và nối vào cuối resp */
@@ -374,9 +375,10 @@ void manager_handle_get_question(sqlite3 *db, ClientSession *client, const char 
         offset += (size_t)w; first = 0;
     }
     sqlite3_finalize(stmt);
+    snprintf(resp + offset, resp_size - offset, "|%s", image_name);
 }
 
-void manager_handle_create_question(sqlite3 *db, ClientSession *client, const char *chapter_id_str, const char *q_type, const char *difficulty, const char *content, const char *answers_payload, char *resp, size_t resp_size) {
+void manager_handle_create_question(sqlite3 *db, ClientSession *client, const char *chapter_id_str, const char *q_type, const char *difficulty, const char *content, const char *answers_payload, const char *image_name, char *resp, size_t resp_size) {
     if (!resp || resp_size == 0 || !require_approved_teacher(db, client, resp, resp_size)) return;
 
     /* Bước 1: Kiểm tra toàn bộ đầu vào & quyền chương học trước khi mở Transaction */
@@ -388,7 +390,7 @@ void manager_handle_create_question(sqlite3 *db, ClientSession *client, const ch
     /* Bước 2: Dùng Transaction để bảo đảm lưu trọn vẹn cả bảng questions lẫn bảng đáp án (hoặc rollback hết) */
     if (sqlite3_exec(db, "BEGIN IMMEDIATE;", NULL, NULL, NULL) != SQLITE_OK) { snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Loi mo transaction"); return; }
     sqlite3_stmt *stmt = NULL;
-    if (sqlite3_prepare_v2(db, "INSERT INTO questions (chapter_id, created_by, content, question_type, difficulty) VALUES (?, ?, ?, ?, ?);", -1, &stmt, NULL) != SQLITE_OK) {
+    if (sqlite3_prepare_v2(db, "INSERT INTO questions (chapter_id, created_by, content, question_type, difficulty, image_name) VALUES (?, ?, ?, ?, ?, NULLIF(?, ''));", -1, &stmt, NULL) != SQLITE_OK) {
         sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL); snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Loi luu cau hoi"); return;
     }
     sqlite3_bind_int(stmt, 1, chapter_id);
@@ -396,6 +398,7 @@ void manager_handle_create_question(sqlite3 *db, ClientSession *client, const ch
     sqlite3_bind_text(stmt, 3, content, -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(stmt, 4, q_type, -1, SQLITE_STATIC);
     sqlite3_bind_text(stmt, 5, difficulty, -1, SQLITE_STATIC);
+    sqlite3_bind_text(stmt, 6, image_name ? image_name : "", -1, SQLITE_TRANSIENT);
     int rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
 
@@ -409,7 +412,7 @@ void manager_handle_create_question(sqlite3 *db, ClientSession *client, const ch
     loggerWrite(LOG_INFO, "BANK", client->fd, client->user_id, "CREATE_QUESTION", "OK", "qid=%d type=%s", new_qid, q_type);
 }
 
-void manager_handle_update_question(sqlite3 *db, ClientSession *client, const char *question_id_str, const char *chapter_id_str, const char *q_type, const char *difficulty, const char *content, const char *answers_payload, char *resp, size_t resp_size) {
+void manager_handle_update_question(sqlite3 *db, ClientSession *client, const char *question_id_str, const char *chapter_id_str, const char *q_type, const char *difficulty, const char *content, const char *answers_payload, const char *image_name, char *resp, size_t resp_size) {
     if (!resp || resp_size == 0 || !require_approved_teacher(db, client, resp, resp_size)) return;
 
     /* Bước 1: Kiểm tra ID, quyền tác giả (created_by) và dữ liệu mới */
@@ -423,15 +426,16 @@ void manager_handle_update_question(sqlite3 *db, ClientSession *client, const ch
     /* Bước 2: Mở Transaction -> Cập nhật bảng questions */
     if (sqlite3_exec(db, "BEGIN IMMEDIATE;", NULL, NULL, NULL) != SQLITE_OK) { snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Loi mo transaction"); return; }
     sqlite3_stmt *stmt = NULL;
-    if (sqlite3_prepare_v2(db, "UPDATE questions SET chapter_id=?, content=?, question_type=?, difficulty=? WHERE question_id=? AND created_by=?;", -1, &stmt, NULL) != SQLITE_OK) {
+    if (sqlite3_prepare_v2(db, "UPDATE questions SET chapter_id=?, content=?, question_type=?, difficulty=?, image_name=NULLIF(?, '') WHERE question_id=? AND created_by=?;", -1, &stmt, NULL) != SQLITE_OK) {
         sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL); snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Loi cap nhat cau hoi"); return;
     }
     sqlite3_bind_int(stmt, 1, chapter_id);
     sqlite3_bind_text(stmt, 2, content, -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(stmt, 3, q_type, -1, SQLITE_STATIC);
     sqlite3_bind_text(stmt, 4, difficulty, -1, SQLITE_STATIC);
-    sqlite3_bind_int(stmt, 5, qid);
-    sqlite3_bind_int(stmt, 6, client->user_id);
+    sqlite3_bind_text(stmt, 5, image_name ? image_name : "", -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int(stmt, 6, qid);
+    sqlite3_bind_int(stmt, 7, client->user_id);
     int rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
 

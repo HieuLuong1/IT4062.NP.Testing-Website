@@ -32,6 +32,8 @@
 #define DB_FILE_PATH       "data/soictest.db"
 #define SCHEMA_FILE_PATH   "data/schema.sql"
 #define SEED_FILE_PATH     "data/seed_sample.sql"
+#define IMAGE_DIR_PATH     "data/images"
+#define MAX_IMAGE_SIZE     (2 * 1024 * 1024) // 2MB
 
 /* ---- Cấu trúc quản lý Phiên kết nối của Client (Client Session) ---- */
 typedef struct {
@@ -47,6 +49,11 @@ typedef struct {
     char out_buf[BUFFER_SIZE];      // Bộ đệm lưu trữ nếu client bị nặng không nhận nhanh
     size_t out_len;                   // Kích thước của bộ đệm lưu trữ
     size_t out_sent;                  // Kích thước đã gửi
+    // Xử lí với tính năng truyền gửi ảnh 
+    int binaryMode;                   // 0 = Gửi chữ, 1 = Gửi ảnh nhị phân
+    FILE* bin_fp;                     // Con trỏ chỉ đến vùng đang ghi ảnh 
+    size_t binaryRemaining;           // Số byte ảnh còn phải đọc
+    char imageName[256];              // Tên file ảnh trả về sau khi ghi đủ 
 } ClientSession;
 
 /* ---- Cấu trúc bản ghi User để đọc/ghi với SQLite3 ---- */
@@ -92,4 +99,4 @@ void protocolDispatch(ClientSession *client, const char *line, char *resp, size_
 ClientSession *client_find_by_user_id(int user_id);
 void client_disconnect_by_user_id(int user_id, const char *reason);
 
-#endif /* SOICTEST_SERVER_H */
+#endif 
