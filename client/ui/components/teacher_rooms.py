@@ -1,7 +1,7 @@
 """Điều phối danh sách phòng giảng viên và mở phòng chờ; bảng nằm ở TeacherRoomList."""
+from ui.components.room_appearance import apply_room_theme
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QStackedWidget
-from ui.theme import apply_theme
 from ui.components.teacher_room_list import TeacherRoomList
 from ui.components.room_lobby import RoomLobby
 from workers.room_lobby_worker import RoomLobbyWorker
@@ -30,7 +30,7 @@ class TeacherRooms(QWidget):
         layout.setSpacing(12)
         header = QHBoxLayout()
         title = QLabel("PHÒNG THI CỦA BẠN")
-        title.setStyleSheet("font-size: 24px; color: #1e3c72; font-weight: bold;")
+        title.setStyleSheet("font-size: 22px; color: #1e3c72; font-weight: bold;")
         header.addWidget(title)
         header.addStretch()
         self.reload_button = QPushButton("Tải lại danh sách")
@@ -46,7 +46,7 @@ class TeacherRooms(QWidget):
         self.message.setWordWrap(True)
         self.message.hide()
         layout.addWidget(self.message)
-        apply_theme(self)
+        apply_room_theme(self)
 
     def activate(self):
         """Chỉ tải dữ liệu khi trang giáo viên đang hiển thị."""

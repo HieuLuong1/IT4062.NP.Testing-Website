@@ -1,11 +1,12 @@
 """Trang làm bài: lưu đáp án theo từng câu rồi nộp bằng bộ chấm của server."""
+from ui.components.room_appearance import apply_room_theme
 from datetime import datetime
 from PyQt6.QtCore import Qt, QSize, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QPushButton, QScrollArea,
     QFrame, QButtonGroup, QSizePolicy, QLineEdit, QMessageBox,
 )
-from ui.theme import apply_theme, PRIMARY
+from ui.theme import PRIMARY
 from workers.room_lobby_worker import RoomLobbyWorker
 from ui.components.custom_inputs import PrimaryButton
 
@@ -23,10 +24,10 @@ class AnswerOption(QPushButton):
         self.setSizePolicy(policy)
         self.setMinimumHeight(84)
         self.setStyleSheet("""
-            QPushButton { background: #fafafa; border: 1px solid #dcdcdc;
+            QPushButton { background: #ffffff; border: 1px solid #e2e8f0;
                 border-radius: 8px; padding: 0; }
             QPushButton:hover { background: #eef3fb; border-color: #8ca6cf; }
-            QPushButton:checked { background: #dbe7f8; border: 2px solid #1e3c72; }
+            QPushButton:checked { background: #dbeafe; border: 2px solid #1e3c72; }
             QPushButton:focus { border: 2px solid #2a5298; }
             QLabel { color: #1e3c72; background: transparent; border: none;
                 font-size: 14px; padding: 0; }
@@ -60,7 +61,7 @@ class SessionQuestions(QWidget):
     def __init__(self, parent=None, network=None):
         """Tạo trang câu hỏi có thanh cuộn và phát tín hiệu khi quay lại phòng chờ."""
         super().__init__(parent)
-        apply_theme(self)
+        apply_room_theme(self)
         self.attempt = None
         self.network = network
         self.worker = None
@@ -94,7 +95,9 @@ class SessionQuestions(QWidget):
         actions.addStretch()
 
         self.countdown_label = QLabel("")
-        self.countdown_label.setStyleSheet("color: #b91c1c; font-size: 16px; font-weight: bold;")
+        self.countdown_label.setStyleSheet(
+            "color: #991b1b; background: #fee2e2; border-radius: 6px; "
+            "padding: 6px 12px; font-size: 14px; font-weight: 600;")
         actions.addWidget(self.countdown_label)
         actions.addSpacing(12)
 
@@ -110,6 +113,7 @@ class SessionQuestions(QWidget):
         layout.addWidget(self.heading)
         self.note = QLabel("Đáp án được tự động lưu sau khi bạn chọn hoặc ngừng nhập.")
         self.note.setWordWrap(True)
+        self.note.setStyleSheet("color: #64748b; font-size: 12px;")
         layout.addWidget(self.note)
 
         self.scroll = QScrollArea()
@@ -120,7 +124,7 @@ class SessionQuestions(QWidget):
         self.navigator = QFrame()
         self.navigator.setObjectName("questionNavigator")
         self.navigator.setFixedWidth(224)
-        self.navigator.setStyleSheet("QFrame#questionNavigator { background: white; border: 1px solid #e2e8f0; border-radius: 10px; }")
+        self.navigator.setStyleSheet("QFrame#questionNavigator { background: white; border: 1px solid #e2e8f0; border-radius: 12px; }")
         sidebar = QVBoxLayout(self.navigator)
         sidebar.addWidget(QLabel("Danh sách câu hỏi"))
         self.progress = QLabel()
@@ -177,7 +181,7 @@ class SessionQuestions(QWidget):
         for number, question in enumerate(attempt["questions"], 1):
             card = QFrame()
             card.setObjectName("questionCard")
-            card.setStyleSheet("QFrame#questionCard { background: white; border: 1px solid #e2e8f0; border-radius: 10px; }")
+            card.setStyleSheet("QFrame#questionCard { background: white; border: 1px solid #e2e8f0; border-radius: 12px; }")
             number_button = QPushButton(str(number))
             number_button.setFixedSize(42, 42)
             number_button.setToolTip(f"Đến câu {number}")

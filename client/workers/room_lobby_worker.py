@@ -21,6 +21,8 @@ class RoomLobbyWorker(QThread):
                 result = self.network.get_session_progress(*self.arguments)
             elif self.action == "start_attempt":
                 result = self.network.start_attempt(*self.arguments)
+            elif self.action == "history":
+                result = self.network.list_practice_attempts(*self.arguments)
             elif self.action == "result":
                 result = self.network.get_attempt_result(*self.arguments)
             elif self.action == "save_answer":

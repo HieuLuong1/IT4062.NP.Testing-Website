@@ -1,14 +1,16 @@
 """Phòng chờ chung: đọc các kíp và trạng thái bài từ server, cập nhật mỗi 3 giây."""
+from ui.components.room_appearance import apply_room_theme
+from ui.components.room_appearance import make_room_card, style_room_table, set_room_badge, RoomSessionTable
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QTableWidget,
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QTableWidgetItem, QHeaderView, QAbstractItemView, QStackedWidget, QMessageBox,
 )
-from ui.theme import apply_theme
 from workers.room_lobby_worker import RoomLobbyWorker
 from ui.components.session_questions import SessionQuestions
 from ui.components.session_monitor import SessionMonitor
 from ui.components.custom_inputs import TableActionButton
+from ui.components.practice_results import show_practice_review, choose_practice_attempt
 
 STATUS_LABELS = {"scheduled": "Chưa mở", "running": "Đang diễn ra",
                  "completed": "Đã kết thúc", "cancelled": "Đã hủy"}
@@ -60,7 +62,7 @@ class RoomLobby(QWidget):
         self.title = QLabel("PHÒNG CHỜ")
         self.title.setTextFormat(Qt.TextFormat.PlainText)
         self.title.setWordWrap(True)
-        self.title.setStyleSheet("font-size: 24px; color: #1e3c72; font-weight: bold;")
+        self.title.setStyleSheet("font-size: 22px; color: #1e3c72; font-weight: bold;")
         header.addWidget(self.title, 1)
         self.refresh_button = QPushButton("Tải lại danh sách")
         self.refresh_button.clicked.connect(lambda: self.refresh())
@@ -75,7 +77,7 @@ class RoomLobby(QWidget):
         header.addWidget(self.stats_button)
         header.addWidget(self.refresh_button)
         layout.addLayout(header)
-        self.table = QTableWidget(0, 9)
+        self.table = RoomSessionTable(0, 9)
         self.table.setHorizontalHeaderLabels([
             "Kíp", "Môn học", "Đề thi", "Thời gian", "Mở kíp", "Đóng kíp",
             "Trạng thái", "Bài của bạn", "Thao tác",
@@ -92,10 +94,15 @@ class RoomLobby(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(60)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        # Giữ chỗ cho tên đề; bảng cuộn ngang khi thiếu chỗ thay vì ép cột còn vài ký tự.
+        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)
+        self.table.setColumnWidth(2, 220)
         self.table.horizontalHeader().setSectionResizeMode(8, QHeaderView.ResizeMode.Fixed)
         self.table.setColumnWidth(8, 160 if self.student_mode else 140)
-        layout.addWidget(self.table, 1)
+        style_room_table(self.table)
+        card, card_layout = make_room_card()
+        card_layout.addWidget(self.table)
+        layout.addWidget(card, 1)
         self.message = QLabel()
         self.message.setWordWrap(True)
         self.message.hide()
@@ -103,7 +110,7 @@ class RoomLobby(QWidget):
         self.timer = QTimer(self)
         self.timer.setInterval(3000)
         self.timer.timeout.connect(lambda: self.refresh(quiet=True))
-        apply_theme(self)
+        apply_room_theme(self)
         self._update_buttons()
 
     def activate(self):
@@ -163,8 +170,17 @@ class RoomLobby(QWidget):
                     session["attempt"] = {"attempt_id": attempt["attempt_id"], "status": "in_progress"}
             self.questions_page.show_attempt(attempt)
             self.stack.setCurrentWidget(self.questions_page)
+        elif self.action == "history":
+            # Chờ worker finished rồi mới mở dialog; exec() có vòng lặp sự kiện riêng.
+            self.pending_history_data = result["history"]
         elif self.action == "result":
             data = result["result"]
+            self.timer.stop()
+            if data.get("review") is not None:
+                show_practice_review(self, data)
+                if self.active:
+                    self.timer.start()
+                return
             dialog = QMessageBox(self)
             dialog.setWindowTitle("Kết quả thi")
             dialog.setTextFormat(Qt.TextFormat.PlainText)
@@ -173,9 +189,12 @@ class RoomLobby(QWidget):
             dialog.setStandardButtons(QMessageBox.StandardButton.Ok)
             dialog.button(QMessageBox.StandardButton.Ok).setText("Đóng")
             dialog.exec()
+            if self.active:
+                self.timer.start()
 
     def _apply_details(self, details):
         self.access_ok = True
+        self.practice = details["type"] == "practice"
         self.server_time = details["server_time"]
         self.sessions = details["sessions"]
         self.can_manage = bool(details["can_manage"])
@@ -190,18 +209,22 @@ class RoomLobby(QWidget):
     def _session_action(self, session):
         """Trạng thái lượt cá nhân được ưu tiên hơn trạng thái kíp để không cho thi lại."""
         attempt = session.get("attempt")
-        if attempt and attempt["status"] == "submitted":
+        if attempt and attempt["status"] == "submitted" and not getattr(self, "practice", False):
             return "Xem kết quả", "result", True
         if attempt and attempt["status"] == "cancelled_cheat":
             return "Đã hủy", None, False
         eligible = (session["status"] == "running"
                     and session["start_time"] <= self.server_time < session["end_time"])
-        text = "Tiếp tục" if attempt else "Vào thi"
+        if getattr(self, "practice", False):
+            text = "Tiếp tục" if attempt and attempt["status"] == "in_progress" else "Luyện tập lại" if attempt else "Luyện tập"
+        else:
+            text = "Tiếp tục" if attempt else "Vào thi"
         return text, "start_attempt", eligible
 
     def _render_sessions(self):
         self.row_buttons.clear()
         self.monitor_buttons.clear()
+        self.history_buttons = []
         self.table.setRowCount(0)
         self.table.setRowCount(len(self.sessions))
         for row, session in enumerate(self.sessions):
@@ -214,6 +237,12 @@ class RoomLobby(QWidget):
                 item = QTableWidgetItem(value)
                 item.setToolTip(value)
                 self.table.setItem(row, column, item)
+            tone = {"scheduled": "orange", "running": "green", "completed": "blue", "cancelled": "red"}[session["status"]]
+            set_room_badge(self.table, row, 6, values[6], tone)
+            if self.student_mode:
+                tone = {"in_progress": "orange", "submitted": "green", "cancelled_cheat": "red"}.get(
+                    attempt["status"] if attempt else None, "gray")
+                set_room_badge(self.table, row, 7, progress, tone)
             if self.student_mode:
                 text, action, eligible = self._session_action(session)
                 button = TableActionButton(text)
@@ -235,10 +264,26 @@ class RoomLobby(QWidget):
             actions.setContentsMargins(8, 8, 8, 8)
             actions.setAlignment(Qt.AlignmentFlag.AlignCenter)
             actions.addWidget(button)
-            self.table.setColumnWidth(8, max(self.table.columnWidth(8), button.minimumWidth() + 24))
+            action_width = button.minimumWidth() + 24
+            if self.student_mode and getattr(self, "practice", False) and session.get("has_history"):
+                history_button = TableActionButton("Lịch sử")
+                history_button.clicked.connect(lambda checked=False, sid=session["session_id"]: self._view_history(sid))
+                actions.addWidget(history_button)
+                self.history_buttons.append(history_button)
+                action_width += history_button.minimumWidth() + actions.spacing()
+            self.table.setColumnWidth(8, max(self.table.columnWidth(8), action_width))
             self.table.setCellWidget(row, 8, container)
             self.table.setRowHeight(row, max(60, button.height() + 20))
         self._update_buttons()
+
+    def _view_history(self, session_id):
+        """Lịch sử theo đúng kíp; server kiểm tra chủ sở hữu khi đọc kết quả."""
+        if self.worker is not None:
+            return
+        session = next((s for s in self.sessions if s["session_id"] == session_id), None)
+        if session is None:
+            return
+        self._request("history", (session_id, 0))
 
     def _activate_session(self, session_id):
         """Kiểm tra lại trạng thái trước khi gửi; server vẫn quyết định quyền cuối cùng."""
@@ -300,6 +345,8 @@ class RoomLobby(QWidget):
                                               and self.access_ok and not busy)
         self.stats_button.setEnabled(not self.student_mode and self.can_manage
                                      and self.access_ok and not busy)
+        for button in getattr(self, "history_buttons", []):
+            button.setEnabled(self.access_ok and not busy)
         for button in self.monitor_buttons:
             button.setEnabled(not self.student_mode and self.can_manage and self.access_ok and not busy)
         for session, button in self.row_buttons:
@@ -318,3 +365,14 @@ class RoomLobby(QWidget):
         self.worker.deleteLater()
         self.worker = None
         self._update_buttons()
+        data = getattr(self, "pending_history_data", None)
+        self.pending_history_data = None
+        if data is not None and self.active:
+            self.timer.stop()
+            selection = choose_practice_attempt(self, data["attempts"])
+            if isinstance(selection, tuple):
+                self._request("history", (data["session_id"], selection[1]))
+            elif selection is not None:
+                self._request("result", (selection,))
+            else:
+                self.timer.start()

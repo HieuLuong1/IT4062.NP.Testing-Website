@@ -124,8 +124,7 @@ CREATE TABLE IF NOT EXISTS attempts (
     violation_count INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'in_progress' CHECK(status IN ('in_progress', 'submitted', 'cancelled_cheat')),
     FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE,
-    FOREIGN KEY (student_id) REFERENCES students(student_id) ON DELETE RESTRICT,
-    UNIQUE(session_id, student_id)
+    FOREIGN KEY (student_id) REFERENCES students(student_id) ON DELETE RESTRICT
 );
 
 CREATE TABLE IF NOT EXISTS attempt_questions (

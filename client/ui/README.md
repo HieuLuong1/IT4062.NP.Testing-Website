@@ -104,3 +104,12 @@ Trang chỉ hiển thị lượt đang làm của kíp đó, tự tải lại m�
 Đếm số câu đã trả lời từ dữ liệu đã lưu, không đếm số lựa chọn. Lượt hết hạn
 hiện Hết giờ; lượt đã nộp rời danh sách theo dõi và vẫn có ở thống kê.
 Không phân công sinh viên vào kíp, không theo dõi online và không sửa module chấm/tạo kíp.
+
+## Đồng bộ giao diện phòng theo panel giảng viên
+
+Các màn hình phòng, phòng chờ, làm bài và theo dõi dùng room_appearance.py:
+card trắng bo góc 12px, nhãn trường 12px, tiêu đề 22px, bảng không kẻ ô dọc,
+hàng xen kẽ và badge trạng thái màu. Form tạo phòng dùng CleanComboBox của Hiển.
+TableActionButton dùng nút xanh nhạt, chữ xanh đậm như thao tác trong ngân hàng câu hỏi.
+Style được giới hạn ở các màn hình phòng, không ghi đè panel tạo đề/ngân hàng câu hỏi
+hay giao diện thống kê. Các worker, giao thức và nghiệp vụ giữ nguyên.

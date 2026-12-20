@@ -63,7 +63,6 @@ class TeacherView(QWidget):
         content = QWidget()
         content_layout = QVBoxLayout(content)
         content_layout.setContentsMargins(0, 0, 0, 0)
-        content_layout.addStretch()
         scroll.setWidget(content)
         create_layout.addWidget(scroll, 1)
 
@@ -71,7 +70,7 @@ class TeacherView(QWidget):
         # Khởi tạo form tạo phòng và nối "chuông báo" create_requested -> hàm _create_room
         self.form = RoomForm()
         self.form.create_requested.connect(self._create_room)  # Bấm nút "Tạo phòng" trong RoomForm -> chạy _create_room()
-        content_layout.addWidget(self.form, alignment=Qt.AlignmentFlag.AlignHCenter)
+        content_layout.addWidget(self.form)
         content_layout.addStretch()
 
         self.browser = TeacherRooms(network)
