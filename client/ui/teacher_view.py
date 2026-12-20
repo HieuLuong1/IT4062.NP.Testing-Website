@@ -95,6 +95,13 @@ class TeacherView(QWidget):
         self.room_combo.currentIndexChanged.connect(self._on_room_selected)
         top_bar.addWidget(self.room_combo)
 
+        top_bar.addWidget(QLabel("Lọc ca thi:"))
+        self.session_combo = QComboBox()
+        self.session_combo.setMinimumWidth(200)
+        self.session_combo.addItem("Tất cả các ca", None)
+        self.session_combo.currentIndexChanged.connect(self._apply_session_filter)
+        top_bar.addWidget(self.session_combo)
+
         self.btn_refresh = QPushButton("Làm mới")
         self.btn_refresh.clicked.connect(self._load_rooms_list)
         top_bar.addWidget(self.btn_refresh)
@@ -197,6 +204,36 @@ class TeacherView(QWidget):
 
         self.current_detail = res
         records = res.get("records", [])
+
+        # Nạp danh sách ca thi duy nhất vào dropdown lọc
+        self.session_combo.blockSignals(True)
+        self.session_combo.clear()
+        self.session_combo.addItem("Tất cả các ca", None)
+        seen_sessions = set()
+        for rec in records:
+            s_id = rec.get("session_id")
+            s_name = rec.get("session_name", "")
+            key = s_id if s_id is not None else s_name
+            if key not in seen_sessions:
+                seen_sessions.add(key)
+                self.session_combo.addItem(s_name, key)
+        self.session_combo.blockSignals(False)
+
+        self._apply_session_filter()
+
+    def _apply_session_filter(self):
+        if not self.current_detail:
+            return
+        all_records = self.current_detail.get("records", [])
+        selected_key = self.session_combo.currentData()
+
+        if selected_key is None:
+            records = all_records
+        else:
+            records = [
+                r for r in all_records
+                if (r.get("session_id") if r.get("session_id") is not None else r.get("session_name", "")) == selected_key
+            ]
 
         self.table.setRowCount(len(records))
         submitted_scores = []

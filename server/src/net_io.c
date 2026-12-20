@@ -66,6 +66,8 @@ int flushOut(ClientSession *client){
 int queueLine(ClientSession *client, const char *line){
     if(!client || client->fd < 0 || !line) return -1;
     int len = (int)strlen(line);
+    while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) len--;
+    if (len == 0) return 0; // Không gửi dòng trống
     if (client->out_len + len + 1 > BUFFER_SIZE) return -1; // Tràn kho gửi
     memcpy(client->out_buf + client->out_len, line, (size_t)len);
     client->out_len += len;
@@ -79,7 +81,7 @@ int sessionHandleStream(ClientSession *client){
     while(1){
         int space = BUFFER_SIZE - 1 - client->recv_len;
         if(space <= 0){
-            queueLine(client->fd, "ERR|LINE_TOO_LONG");
+            queueLine(client, "ERR|LINE_TOO_LONG");
             return -1;
         }
         // Hứng vào cuối của mảng recv_buf
