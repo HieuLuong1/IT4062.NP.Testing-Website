@@ -35,6 +35,21 @@ class TeacherView(QWidget):
         main_layout.setSpacing(10)
 
         self.tabs = QTabWidget()
+        self.tabs.setObjectName("teacherTabs")
+        self.tabs.setUsesScrollButtons(True)
+        tab_bar = self.tabs.tabBar()
+        tab_bar.setExpanding(False)
+        tab_bar.setElideMode(Qt.TextElideMode.ElideNone)
+        tab_bar.setDrawBase(False)
+        self.tabs.setStyleSheet("""
+            QTabWidget#teacherTabs::tab-bar {
+                alignment: left;
+            }
+            QTabWidget#teacherTabs > QTabBar::tab {
+                padding: 9px 15px;
+                margin-right: 4px;
+            }
+        """)
         main_layout.addWidget(self.tabs)
 
         tab_create = QWidget()
@@ -64,11 +79,11 @@ class TeacherView(QWidget):
         self.tabs.addTab(tab_create, "Tạo phòng thi")
 
         self.tab_stats = self._build_stats_tab()
-        self.tabs.addTab(self.tab_stats, "Thống kê & Xuất kết quả")
+        self.tabs.addTab(self.tab_stats, "Thống kê && Xuất kết quả")
         self.question_bank = QuestionBankPanel(network)
         self.tabs.addTab(self.question_bank, "Ngân hàng câu hỏi")
         self.exam_sessions = ExamSessionPanel(network)
-        self.tabs.addTab(self.exam_sessions, "Đề thi & Ca thi")
+        self.tabs.addTab(self.exam_sessions, "Đề thi && Ca thi")
         self.tabs.currentChanged.connect(self._on_tab_changed)
         # Chỉ nối điều hướng vào các widget/API sẵn có của hai tab.
         self._pending_session_room = None
@@ -302,6 +317,7 @@ class TeacherView(QWidget):
     def _navigate_create_session(self, room_id):
         """Mở tab của Hiển và chọn phòng bằng ID; giữ nguyên luồng tạo/mở kíp."""
         self._pending_session_room = room_id
+        self.exam_sessions._switch_page(1)
         self.tabs.setCurrentWidget(self.exam_sessions)
         self._select_session_room()
         self.exam_sessions.txt_session_name.setFocus()
