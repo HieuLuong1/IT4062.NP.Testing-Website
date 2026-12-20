@@ -1,4 +1,5 @@
 """Trang làm bài: lưu đáp án theo từng câu rồi nộp bằng bộ chấm của server."""
+from datetime import datetime
 from PyQt6.QtCore import Qt, QSize, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QPushButton, QScrollArea,
@@ -66,25 +67,42 @@ class SessionQuestions(QWidget):
         self.dirty = {}
         self.editors = {}
         self.submitting = False
+        self.auto_submitting = False
         self.closed_attempt = False
         self.restoring = False
         self.suspended = False
+        self.remaining_seconds = 0
+        self.continue_saving = False
+
         self.save_timer = QTimer(self)
         self.save_timer.setSingleShot(True)
         self.save_timer.setInterval(500)
         self.save_timer.timeout.connect(self._send_next)
+
+        self.deadline_timer = QTimer(self)
+        self.deadline_timer.setInterval(1000)
+        self.deadline_timer.timeout.connect(self._on_tick)
+
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 12, 16, 12)
         self.back_button = QPushButton("← Quay lại phòng chờ")
         self.back_button.clicked.connect(self._back)
+
         # Thanh thao tác chỉ chiếm chiều rộng cần thiết ở hai góc.
         actions = QHBoxLayout()
         actions.addWidget(self.back_button)
         actions.addStretch()
+
+        self.countdown_label = QLabel("")
+        self.countdown_label.setStyleSheet("color: #b91c1c; font-size: 16px; font-weight: bold;")
+        actions.addWidget(self.countdown_label)
+        actions.addSpacing(12)
+
         self.submit_button = PrimaryButton("Nộp bài")
         self.submit_button.clicked.connect(self._submit)
         actions.addWidget(self.submit_button)
         layout.addLayout(actions)
+
         self.heading = QLabel()
         self.heading.setTextFormat(Qt.TextFormat.PlainText)
         self.heading.setWordWrap(True)
@@ -93,10 +111,12 @@ class SessionQuestions(QWidget):
         self.note = QLabel("Đáp án được tự động lưu sau khi bạn chọn hoặc ngừng nhập.")
         self.note.setWordWrap(True)
         layout.addWidget(self.note)
+
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         body = QHBoxLayout()
         body.addWidget(self.scroll, 1)
+
         self.navigator = QFrame()
         self.navigator.setObjectName("questionNavigator")
         self.navigator.setFixedWidth(224)
@@ -117,34 +137,43 @@ class SessionQuestions(QWidget):
         sidebar.addWidget(legend)
         body.addWidget(self.navigator)
         layout.addLayout(body, 1)
+
         self.question_buttons = {}
         self.answered = set()
 
     def show_attempt(self, attempt):
         """Chỉ dựng widget từ dữ liệu server; không nhận hoặc suy đoán đáp án đúng."""
         self.save_timer.stop()
+        self.deadline_timer.stop()
         self.restoring = True
         self.suspended = False
         self.dirty.clear()
         self.editors.clear()
         self.submitting = False
+        self.auto_submitting = False
         self.closed_attempt = False
         self.submit_button.setEnabled(True)
         self.note.setText("Đáp án được tự động lưu sau khi bạn chọn hoặc ngừng nhập.")
         self.attempt = attempt
         self.answered.clear()
         self.question_buttons.clear()
+
         while self.number_grid.count():
             item = self.number_grid.takeAt(0)
             if item.widget() is not None:
                 item.widget().deleteLater()
+
         self.progress.setText(f"Đã trả lời: 0/{len(attempt['questions'])}")
         self.heading.setText(f"{attempt['session_name']} — {attempt['exam_title']}\n"
                              f"Hạn làm bài (giờ server): {attempt['deadline']}")
         content = QWidget()
         layout = QVBoxLayout(content)
-        types = {"single_choice": "Chọn một đáp án", "multiple_choice": "Chọn nhiều đáp án",
-                 "short_answer": "Trả lời ngắn"}
+        types = {
+            "single_choice": "Chọn một đáp án",
+            "multiple_choice": "Chọn nhiều đáp án",
+            "short_answer": "Trả lời ngắn",
+        }
+
         for number, question in enumerate(attempt["questions"], 1):
             card = QFrame()
             card.setObjectName("questionCard")
@@ -158,6 +187,7 @@ class SessionQuestions(QWidget):
             self.question_buttons[number] = number_button
             self.number_grid.addWidget(number_button, (number - 1) // 4, (number - 1) % 4)
             self._mark_answered(number, False)
+
             card_layout = QVBoxLayout(card)
             card_layout.setContentsMargins(18, 16, 18, 18)
             card_layout.setSpacing(12)
@@ -169,6 +199,7 @@ class SessionQuestions(QWidget):
             label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             label.setStyleSheet("color: #334155; font-size: 14px; font-weight: 600;")
             card_layout.addWidget(label)
+
             if question["question_type"] == "short_answer":
                 answer_input = QLineEdit()
                 answer_input.setPlaceholderText("Nhập câu trả lời")
@@ -202,6 +233,7 @@ class SessionQuestions(QWidget):
                 self._mark_answered(number, any(button.isChecked() for button in group.buttons()))
                 card_layout.addLayout(grid)
             layout.addWidget(card)
+
         layout.addStretch()
         # Gỡ trang cũ và hẹn Qt giải phóng để không giữ widget của lượt trước.
         old = self.scroll.takeWidget()
@@ -209,6 +241,58 @@ class SessionQuestions(QWidget):
             old.deleteLater()
         self.scroll.setWidget(content)
         self.restoring = False
+
+        # Bắt đầu đồng hồ đếm ngược; nếu đã hết hạn thì tự nộp ngay.
+        self.remaining_seconds = self._calc_remaining_seconds(attempt)
+        self._update_countdown_label()
+        if self.remaining_seconds > 0:
+            self.deadline_timer.start()
+        else:
+            self._auto_submit()
+
+    @staticmethod
+    def _calc_remaining_seconds(attempt):
+        """Ưu tiên remaining_seconds từ server; nếu không có thì tính từ deadline/server_time."""
+        if "remaining_seconds" in attempt and isinstance(attempt["remaining_seconds"], int):
+            return max(0, attempt["remaining_seconds"])
+        deadline_str = attempt.get("deadline")
+        server_str = attempt.get("server_time")
+        try:
+            deadline = datetime.strptime(deadline_str, "%Y-%m-%d %H:%M:%S")
+            now = datetime.strptime(server_str, "%Y-%m-%d %H:%M:%S") if server_str else datetime.now()
+            return max(0, int((deadline - now).total_seconds()))
+        except Exception:
+            return 0
+
+    def _update_countdown_label(self):
+        """Cập nhật chuỗi đếm ngược trên thanh thao tác."""
+        m, s = divmod(max(0, self.remaining_seconds), 60)
+        h, m = divmod(m, 60)
+        text = f"⏱ {h:02d}:{m:02d}:{s:02d}" if h > 0 else f"⏱ {m:02d}:{s:02d}"
+        self.countdown_label.setText(text)
+
+    def _on_tick(self):
+        """Giảm 1 giây mỗi nhịp; về 0 thì khóa bài và tự động nộp."""
+        if self.closed_attempt or self.submitting:
+            self.deadline_timer.stop()
+            return
+        if self.remaining_seconds > 0:
+            self.remaining_seconds -= 1
+            self._update_countdown_label()
+            return
+        self._auto_submit()
+
+    def _auto_submit(self):
+        """Tự động nộp khi hết giờ mà không hỏi hộp thoại xác nhận."""
+        self.deadline_timer.stop()
+        if self.closed_attempt or self.submitting or self.network is None:
+            return
+        self.auto_submitting = True
+        self.submitting = True
+        self.save_timer.stop()
+        self._enable_editing(False)
+        self.note.setText("Hết giờ làm bài! Đang tự động lưu đáp án và nộp bài…")
+        self._send_next()
 
     def _mark_answered(self, number, answered):
         """Đổi màu số câu theo nội dung UI; màu xanh không có nghĩa là đã lưu server."""
@@ -275,10 +359,19 @@ class SessionQuestions(QWidget):
             if self.dirty.get(number) == payload:
                 del self.dirty[number]
         else:
+            self.deadline_timer.stop()
             self.closed_attempt = True
             self.submitting = False
             self._enable_editing(False)
-            self.note.setText("Đã nộp bài. Kết quả được xem tại phòng chờ.")
+            if self.auto_submitting:
+                self.note.setText("Hết giờ! Hệ thống đã tự động nộp bài. Kết quả được xem tại phòng chờ.")
+                QMessageBox.information(
+                    self,
+                    "Hết giờ làm bài",
+                    "Đã hết thời gian làm bài. Hệ thống đã tự động nộp bài của bạn."
+                )
+            else:
+                self.note.setText("Đã nộp bài. Kết quả được xem tại phòng chờ.")
             self.submitted.emit(self.attempt["attempt_id"])
 
     def _request_finished(self):
@@ -308,6 +401,8 @@ class SessionQuestions(QWidget):
             QMessageBox.StandardButton.No)
         if answer != QMessageBox.StandardButton.Yes:
             return
+        self.deadline_timer.stop()
+        self.auto_submitting = False
         self.submitting = True
         self.save_timer.stop()
         self._enable_editing(False)
@@ -321,12 +416,14 @@ class SessionQuestions(QWidget):
             self.save_timer.stop()
             self._send_next()
             return
+        self.deadline_timer.stop()
         self.back_requested.emit()
 
     def wait_for_request(self):
         """Dừng hẹn giờ và chờ request hiện tại trước khi trang bị hủy."""
         self.suspended = True
         self.save_timer.stop()
+        self.deadline_timer.stop()
         if self.worker is not None:
             self.worker.wait()
         # Khi rời toàn bộ trang/đăng xuất, gửi nốt bản mới nhất đã chụp.
