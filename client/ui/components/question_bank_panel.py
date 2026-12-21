@@ -13,7 +13,7 @@ from PyQt6.QtWidgets import (
     QScrollArea, QInputDialog, QSizePolicy
 )
 from ui.theme import PRIMARY_BUTTON_STYLE, apply_theme
-from ui.components.clean_controls import CleanComboBox
+from ui.components.clean_controls import CleanComboBox, install_auto_row_height, fit_table_rows
 from workers.question_worker import QuestionBankWorker
 
 TYPE_LABELS = {
@@ -738,8 +738,8 @@ class QuestionBankPanel(QWidget):
         )
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(62)
-        self.table.setMinimumHeight(250)
-        self.table.setWordWrap(True)
+        self.table.setMinimumHeight(260)
+        install_auto_row_height(self.table, min_row_height=62, min_table_height=260, max_table_height=520)
         self.table.setShowGrid(False)
         self.table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -750,18 +750,18 @@ class QuestionBankPanel(QWidget):
 
         hdr = self.table.horizontalHeader()
         hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(0, 42)
+        self.table.setColumnWidth(0, 40)
         hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
-        self.table.setColumnWidth(1, 165)
+        self.table.setColumnWidth(1, 175)
         hdr.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         hdr.setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(3, 128)
+        self.table.setColumnWidth(3, 116)
         hdr.setSectionResizeMode(4, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(4, 118)
+        self.table.setColumnWidth(4, 106)
         hdr.setSectionResizeMode(5, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(5, 128)
+        self.table.setColumnWidth(5, 126)
         hdr.setSectionResizeMode(6, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(6, 130)
+        self.table.setColumnWidth(6, 118)
 
         table_lay.addWidget(self.table)
         body_lay.addWidget(table_card, 1)
@@ -1085,8 +1085,7 @@ class QuestionBankPanel(QWidget):
             al.addWidget(btn_d)
             self.table.setCellWidget(row, 6, awrap)
 
-        for row in range(len(rows)):
-            self.table.setRowHeight(row, 62)
+        fit_table_rows(self.table)
 
     def _on_row_double_clicked(self, row: int, _col: int):
         rows = self._visible_questions()

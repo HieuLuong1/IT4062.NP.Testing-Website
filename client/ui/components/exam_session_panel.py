@@ -13,7 +13,10 @@ from PyQt6.QtWidgets import (
     QMessageBox, QStackedWidget, QCheckBox, QScrollArea, QSizePolicy, QComboBox
 )
 from ui.theme import PRIMARY_BUTTON_STYLE
-from ui.components.clean_controls import CleanComboBox, CleanDateTimeEdit, CleanSpinBox
+from ui.components.clean_controls import (
+    CleanComboBox, CleanDateTimeEdit, CleanSpinBox,
+    install_auto_row_height, fit_table_rows,
+)
 from workers.question_worker import QuestionBankWorker
 
 STATUS_BADGE = {
@@ -307,6 +310,7 @@ class ExamSessionPanel(QWidget):
         tbl.setWordWrap(True)
         tbl.verticalHeader().setVisible(False)
         tbl.verticalHeader().setDefaultSectionSize(row_height)
+        install_auto_row_height(tbl, min_row_height=row_height, min_table_height=230, max_table_height=480)
         return tbl
 
     @staticmethod
@@ -314,10 +318,9 @@ class ExamSessionPanel(QWidget):
         badge = QLabel(text)
         badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
         badge.setMinimumWidth(min_w)
-        badge.setFixedHeight(28)
         badge.setStyleSheet(
             f"background: {bg}; color: {fg}; font-weight: 600; font-size: 12px; "
-            "border-radius: 10px; padding: 0px 10px; border: none;"
+            "border-radius: 10px; padding: 4px 10px; border: none;"
         )
         wrap = QWidget()
         lay = QHBoxLayout(wrap)
@@ -493,18 +496,18 @@ class ExamSessionPanel(QWidget):
         self.tbl_exams.setMinimumHeight(230)
         eh = self.tbl_exams.horizontalHeader()
         eh.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
-        self.tbl_exams.setColumnWidth(0, 44)
+        self.tbl_exams.setColumnWidth(0, 42)
         eh.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
-        self.tbl_exams.setColumnWidth(1, 175)
+        self.tbl_exams.setColumnWidth(1, 170)
         eh.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         eh.setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
-        self.tbl_exams.setColumnWidth(3, 108)
+        self.tbl_exams.setColumnWidth(3, 106)
         eh.setSectionResizeMode(4, QHeaderView.ResizeMode.Interactive)
-        self.tbl_exams.setColumnWidth(4, 155)
+        self.tbl_exams.setColumnWidth(4, 205)
         eh.setSectionResizeMode(5, QHeaderView.ResizeMode.Fixed)
-        self.tbl_exams.setColumnWidth(5, 195)
+        self.tbl_exams.setColumnWidth(5, 170)
         eh.setSectionResizeMode(6, QHeaderView.ResizeMode.Fixed)
-        self.tbl_exams.setColumnWidth(6, 114)
+        self.tbl_exams.setColumnWidth(6, 112)
         tbox.addWidget(self.tbl_exams, 1)
         lay.addWidget(tbl_card, 1)
         scroll.setWidget(page)
@@ -533,6 +536,8 @@ class ExamSessionPanel(QWidget):
         self.cb_room.setCursor(Qt.CursorShape.PointingHandCursor)
         self.cb_exam.setCursor(Qt.CursorShape.PointingHandCursor)
         self.cb_room.currentIndexChanged.connect(self._on_room_changed)
+        self.cb_room.currentTextChanged.connect(self.cb_room.setToolTip)
+        self.cb_exam.currentTextChanged.connect(self.cb_exam.setToolTip)
         self.txt_session_name = QLineEdit()
         self.txt_session_name.setMinimumWidth(160)
         self.txt_session_name.setPlaceholderText("VD: Ca thi sáng thứ 2 hoặc Luyện tập Chương 1")
@@ -796,8 +801,8 @@ class ExamSessionPanel(QWidget):
             self.tbl_exams.setItem(r, 5, info_item)
 
             self.tbl_exams.setCellWidget(r, 6, self._make_badge_widget(label, fg, bg, min_w=88))
-            self.tbl_exams.setRowHeight(r, 52)
 
+        fit_table_rows(self.tbl_exams)
         self._refresh_exam_combo()
         self.lbl_status.setStyleSheet("font-size: 13px; color: #166534; font-weight: 600;")
         self.lbl_status.setText("Dữ liệu đã sẵn sàng.")
@@ -838,8 +843,7 @@ class ExamSessionPanel(QWidget):
             self.tbl_sessions.setCellWidget(r, 4, self._make_badge_widget(label, fg, bg, min_w=92))
             self.tbl_sessions.setCellWidget(r, 5, self._make_session_actions(s["session_id"], s["status"]))
 
-        for r in range(len(sessions)):
-            self.tbl_sessions.setRowHeight(r, 58)
+        fit_table_rows(self.tbl_sessions)
 
     def _make_session_actions(self, session_id: int, status: str) -> QWidget:
         box = QWidget()
