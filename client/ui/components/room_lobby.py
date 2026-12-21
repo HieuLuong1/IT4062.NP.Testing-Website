@@ -76,7 +76,14 @@ class PracticeReviewDialog(QDialog):
             clay.setSpacing(8)
 
             qtop = QHBoxLayout()
-            q_lbl = QLabel(f"Câu {idx}. {q.get('content', '')}")
+            qtype_map = {
+                "single_choice": "Chọn 1 đáp án",
+                "multiple_choice": "Chọn nhiều đáp án",
+                "short_answer": "Trả lời ngắn",
+            }
+            qtype_txt = qtype_map.get(q.get("question_type", ""), "")
+            title_prefix = f"Câu {idx}." + (f" ({qtype_txt})" if qtype_txt else "")
+            q_lbl = QLabel(f"{title_prefix} {q.get('content', '')}")
             q_lbl.setTextFormat(Qt.TextFormat.PlainText)
             q_lbl.setWordWrap(True)
             q_lbl.setStyleSheet("font-size: 14px; font-weight: 600; color: #1f2937; border: none;")
@@ -117,13 +124,13 @@ class PracticeReviewDialog(QDialog):
                     corr = bool(opt.get("is_correct"))
                     tag = ""
                     if sel and corr:
-                        tag = "  [Bạn chọn • Đúng]"
+                        tag = "  [Ý đúng • Bạn đã chọn]"
                         st = "background: #dcfce7; color: #166534; border: 1px solid #86efac; font-weight: 600;"
                     elif corr:
-                        tag = "  [Đáp án đúng]"
-                        st = "background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0;"
+                        tag = "  [Ý đúng • Bạn bỏ sót]"
+                        st = "background: #fef9c3; color: #854d0e; border: 1px solid #fde047;"
                     elif sel:
-                        tag = "  [Bạn đã chọn]"
+                        tag = "  [Ý sai • Bạn đã chọn]"
                         st = "background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5;"
                     else:
                         st = "background: #f8fafc; color: #475569; border: 1px solid #e2e8f0;"
