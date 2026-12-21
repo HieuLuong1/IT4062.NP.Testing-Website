@@ -12,4 +12,7 @@ int exam_session_result(sqlite3 *db, int student_id, const char *command,
 /* Lưu bản chụp kết quả luyện tập trong transaction nộp bài. */
 int exam_session_capture_review(sqlite3 *db, int attempt_id);
 int exam_session_history(sqlite3 *db, int student_id, const char *command, char *reply, size_t capacity);
+/* Xem lại chi tiết từng câu, phương án đã chọn và đáp án chuẩn (chỉ cho phòng luyện tập). */
+int exam_session_review(sqlite3 *db, int student_id, const char *command,
+                        char *reply, size_t capacity);
 #endif

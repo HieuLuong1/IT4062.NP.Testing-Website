@@ -47,13 +47,13 @@ typedef struct {
     char recv_buf[BUFFER_SIZE];     /* Bộ đệm nhận dữ liệu phân mảnh từ TCP stream */
     int recv_len;                   /* Số byte hiện có trong bộ đệm nhận */
     char out_buf[BUFFER_SIZE];      // Bộ đệm lưu trữ nếu client bị nặng không nhận nhanh
-    size_t out_len;                   // Kích thước của bộ đệm lưu trữ
-    size_t out_sent;                  // Kích thước đã gửi
-    // Xử lí với tính năng truyền gửi ảnh 
-    int binaryMode;                   // 0 = Gửi chữ, 1 = Gửi ảnh nhị phân
-    FILE* bin_fp;                     // Con trỏ chỉ đến vùng đang ghi ảnh 
-    size_t binaryRemaining;           // Số byte ảnh còn phải đọc
-    char imageName[256];              // Tên file ảnh trả về sau khi ghi đủ 
+    size_t out_len;                 // Kích thước của bộ đệm lưu trữ
+    size_t out_sent;                // Kích thước đã gửi
+    // Xử lí với tính năng truyền gửi ảnh
+    int binaryMode;                 // 0 = Gửi chữ, 1 = Gửi ảnh nhị phân
+    FILE* bin_fp;                   // Con trỏ chỉ đến vùng đang ghi ảnh
+    size_t binaryRemaining;         // Số byte ảnh còn phải đọc
+    char imageName[256];            // Tên file ảnh trả về sau khi ghi đủ
 } ClientSession;
 
 /* ---- Cấu trúc bản ghi User để đọc/ghi với SQLite3 ---- */

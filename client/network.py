@@ -133,6 +133,9 @@ class NetworkClient:
             "EXAM_NOT_PUBLISHED": "Chỉ có thể gắn đề thi ở trạng thái published vào ca thi.",
             "SESSION_NOT_FOUND": "Không tìm thấy ca thi.",
             "INVALID_TRANSITION": server_msg or "Không thể chuyển sang trạng thái này.",
+            "COURSE_EXISTS": "Tên môn học này đã tồn tại.",
+            "COURSE_NOT_FOUND": "Không tìm thấy môn học.",
+            "MODE_MISMATCH": server_msg or "Chế độ đề thi không khớp với loại phòng thi.",
         }
         return messages.get(code, server_msg or code or fallback)
 
@@ -673,18 +676,23 @@ class NetworkClient:
                     or not isinstance(details.get("sessions"), list)):
                 raise ValueError("Chi tiết phòng không hợp lệ")
             seen = set()
+            is_practice_room = (details.get("type") == "practice")
             for session in details["sessions"]:
                 if (not isinstance(session, dict) or not self._valid_room_id(session.get("session_id"))
                         or session["session_id"] in seen or not self._valid_room_id(session.get("exam_id"))
                         or not all(isinstance(session.get(key), str) for key in
                                    ("session_name", "exam_title", "course_name"))
-                        or type(session.get("duration_minute")) is not int or session["duration_minute"] <= 0
+                        or type(session.get("duration_minute")) is not int
+                        or (not is_practice_room and session["duration_minute"] <= 0)
+                        or (is_practice_room and session["duration_minute"] < 0)
                         or type(session.get("question_count")) is not int or session["question_count"] < 0
-                        or session.get("status") not in ("scheduled", "running", "completed", "cancelled")
-                        or not self._valid_room_time(session.get("start_time"))
-                        or not self._valid_room_time(session.get("end_time"))
-                        or session["start_time"] >= session["end_time"]):
+                        or session.get("status") not in ("scheduled", "running", "completed", "cancelled")):
                     raise ValueError("Thông tin kíp không hợp lệ")
+                st_t, en_t = session.get("start_time"), session.get("end_time")
+                if is_practice_room and st_t == "" and en_t == "":
+                    pass
+                elif not self._valid_room_time(st_t) or not self._valid_room_time(en_t) or st_t >= en_t:
+                    raise ValueError("Thời gian kíp không hợp lệ")
                 # Thiếu trường không đồng nghĩa chưa làm: đây có thể là server chưa build lại.
                 if "attempt" not in session and not details["can_manage"]:
                     return {"success": False, "message": "Server chưa cập nhật trạng thái bài thi. Hãy build và khởi động lại server."}
@@ -769,6 +777,52 @@ class NetworkClient:
             ]
             return {"success": True, "chapters": chapters}
         return {"success": False, "message": self._map_error(parts, "Không thể tải danh sách chương học.")}
+
+    def list_courses(self) -> dict:
+        """Lấy toàn bộ môn học trong hệ thống kèm cờ phụ trách của Giảng viên hiện tại."""
+        parts = self._lobby_send("LIST_COURSES").split("|")
+        if len(parts) >= 3 and parts[:2] == ["OK", "COURSES"]:
+            courses = [
+                {
+                    "course_id": int(c[0]), "course_name": c[1],
+                    "is_assigned": c[2] == "1",
+                    "chapter_count": int(c[3]), "question_count": int(c[4]),
+                }
+                for row in parts[2].split(";") if row
+                for c in [row.split("~")] if len(c) >= 5 and c[0].isdigit()
+            ]
+            return {"success": True, "courses": courses}
+        return {"success": False, "message": self._map_error(parts, "Không thể tải danh sách môn học.")}
+
+    def create_course(self, course_name: str) -> dict:
+        """Tạo môn học mới và tự động gắn cho Giảng viên đang đăng nhập."""
+        clean = " ".join((course_name or "").split())
+        if len(clean) < 2 or len(clean) > 120 or self._has_q_forbidden(clean):
+            return {"success": False, "message": "Tên môn học cần từ 2 đến 120 ký tự và không chứa |, ;, ~."}
+        res = self._run_exam_cmd(f"CREATE_COURSE|{clean}", "CREATE_COURSE", "Không thể tạo môn học.")
+        if not res["success"]:
+            return res
+        return {"success": True, "course_id": res["id"], "message": "Đã tạo môn học mới."}
+
+    def toggle_teacher_course(self, course_id: int, assign: bool) -> dict:
+        """Nhận phụ trách hoặc bỏ phụ trách một môn học sẵn có."""
+        if int(course_id) <= 0:
+            return {"success": False, "message": "Mã môn học không hợp lệ."}
+        flag = "1" if assign else "0"
+        res = self._run_exam_cmd(f"TOGGLE_TEACHER_COURSE|{int(course_id)}|{flag}", "TOGGLE_TEACHER_COURSE", "Không thể cập nhật môn phụ trách.")
+        if not res["success"]:
+            return res
+        return {"success": True, "course_id": res["id"], "assigned": assign, "message": "Đã cập nhật danh sách môn phụ trách."}
+
+    def create_chapter(self, course_id: int, title: str) -> dict:
+        """Tạo chương mới thuộc môn học mà Giảng viên đang phụ trách."""
+        clean = " ".join((title or "").split())
+        if int(course_id) <= 0 or len(clean) < 2 or len(clean) > 120 or self._has_q_forbidden(clean):
+            return {"success": False, "message": "Tên chương cần từ 2 đến 120 ký tự và không chứa |, ;, ~."}
+        res = self._run_exam_cmd(f"CREATE_CHAPTER|{int(course_id)}|{clean}", "CREATE_CHAPTER", "Không thể tạo chương mới.")
+        if not res["success"]:
+            return res
+        return {"success": True, "chapter_id": res["id"], "message": "Đã tạo chương học mới."}
 
     def list_questions(self, course_id: int = 0, q_type: str = "all", difficulty: str = "all", keyword: str = "") -> dict:
         """Lọc và tìm kiếm câu hỏi trong các môn Giảng viên phụ trách.
@@ -897,78 +951,80 @@ class NetworkClient:
         return {"success": False, "message": self._map_error(parts, fallback_err)}
 
     def list_exams(self, course_id: int = 0) -> dict:
-        """Lấy danh sách đề thi thuộc các môn Giảng viên phụ trách.
-
-        Args:
-            course_id: ID môn học cần lọc (0 để lấy tất cả các môn được phân công).
-        Returns:
-            {"success": True, "exams": [dict...]} hoặc {"success": False, "message": str}.
-        """
+        """Lấy danh sách đề thi thuộc các môn Giảng viên phụ trách."""
         parts = self._lobby_send(f"LIST_EXAMS|{int(course_id)}").split("|")
         if len(parts) >= 3 and parts[:2] == ["OK", "EXAMS"]:
-            exams = [
-                {"exam_id": int(c[0]), "course_id": int(c[1]), "course_name": c[2], "title": c[3],
-                 "duration_minute": int(c[4]), "question_count": int(c[5]), "status": c[6], "bank_count": int(c[7])}
-                for row in parts[2].split(";") if row
-                for c in [row.split("~")] if len(c) >= 8 and c[0].isdigit()
-            ]
+            exams = []
+            for row in parts[2].split(";"):
+                if not row:
+                    continue
+                c = row.split("~")
+                if len(c) < 8 or not c[0].isdigit():
+                    continue
+                exams.append({
+                    "exam_id": int(c[0]), "course_id": int(c[1]), "course_name": c[2], "title": c[3],
+                    "duration_minute": int(c[4]), "question_count": int(c[5]), "status": c[6], "bank_count": int(c[7]),
+                    "mode": c[8] if len(c) > 8 and c[8] else "official",
+                    "chapter_ids": c[9] if len(c) > 9 else "",
+                    "easy_count": int(c[10]) if len(c) > 10 and c[10].isdigit() else 0,
+                    "medium_count": int(c[11]) if len(c) > 11 and c[11].isdigit() else 0,
+                    "hard_count": int(c[12]) if len(c) > 12 and c[12].isdigit() else 0,
+                    "very_hard_count": int(c[13]) if len(c) > 13 and c[13].isdigit() else 0,
+                    "balance_chapters": (c[14] == "1") if len(c) > 14 else False,
+                    "chapter_names": c[15] if len(c) > 15 else "",
+                })
             return {"success": True, "exams": exams}
         return {"success": False, "message": self._map_error(parts, "Không thể tải danh sách đề thi.")}
 
-    def create_exam(self, course_id: int, title: str, duration_minute: int, question_count: int, status: str = "published") -> dict:
-        """Tạo đề thi mới trên Server cho môn học Giảng viên phụ trách.
-
-        Args:
-            course_id:       ID môn học (> 0).
-            title:           Tiêu đề đề thi (không chứa |, ;, ~).
-            duration_minute: Thời lượng làm bài tính theo phút (> 0).
-            question_count:  Số lượng câu hỏi (> 0; nếu published phải <= số câu trong ngân hàng).
-            status:          "published" hoặc "draft".
-        Returns:
-            {"success": True, "exam_id": int, "message": str} hoặc {"success": False, "message": str}.
-        """
+    def create_exam(self, course_id: int, title: str, duration_minute: int, question_count: int,
+                    status: str = "published", mode: str = "official", chapter_ids: str = "",
+                    easy_count: int = 0, medium_count: int = 0, hard_count: int = 0,
+                    very_hard_count: int = 0, balance_chapters: bool = False) -> dict:
+        """Tạo đề thi mới trên Server (hỗ trợ Thi thật/Luyện tập, phạm vi chương và phân bổ độ khó)."""
         clean = " ".join((title or "").split())
         if len(clean) < 3 or self._has_q_forbidden(clean):
             return {"success": False, "message": "Tên đề thi cần >= 3 ký tự và không chứa |, ;, ~."}
-        if int(duration_minute) <= 0 or int(question_count) <= 0:
-            return {"success": False, "message": "Thời lượng và số câu hỏi phải lớn hơn 0."}
-        res = self._run_exam_cmd(f"CREATE_EXAM|{int(course_id)}|{clean}|{int(duration_minute)}|{int(question_count)}|{status}", "CREATE_EXAM", "Không thể tạo đề thi.")
+        if int(question_count) <= 0 or (mode == "official" and int(duration_minute) <= 0):
+            return {"success": False, "message": "Số câu hỏi và thời lượng (thi thật) phải lớn hơn 0."}
+        dur = 0 if mode == "practice" else int(duration_minute)
+        if any(int(x) < 0 for x in (easy_count, medium_count, hard_count, very_hard_count)):
+            return {"success": False, "message": "Số câu hỏi theo độ khó không được âm."}
+        if int(easy_count) + int(medium_count) + int(hard_count) + int(very_hard_count) > int(question_count):
+            return {"success": False, "message": "Tổng số câu phân bổ theo độ khó vượt quá tổng số câu của đề."}
+        ch_clean = (chapter_ids or "").strip()
+        if self._has_q_forbidden(ch_clean):
+            return {"success": False, "message": "Danh sách chương không hợp lệ."}
+
+        is_extended = (mode != "official" or ch_clean != "" or balance_chapters
+                       or any(int(x) > 0 for x in (easy_count, medium_count, hard_count, very_hard_count)))
+        if is_extended:
+            wire = (f"CREATE_EXAM|{int(course_id)}|{clean}|{dur}|{int(question_count)}|{status}|"
+                    f"{mode}|{ch_clean}|{int(easy_count)}|{int(medium_count)}|{int(hard_count)}|"
+                    f"{int(very_hard_count)}|{1 if balance_chapters else 0}")
+        else:
+            wire = f"CREATE_EXAM|{int(course_id)}|{clean}|{dur}|{int(question_count)}|{status}"
+        res = self._run_exam_cmd(wire, "CREATE_EXAM", "Không thể tạo đề thi.")
         if not res["success"]:
             return res
         return {"success": True, "exam_id": res["id"], "message": "Đã tạo đề thi thành công."}
 
     def list_my_sessions(self, room_id: int = 0) -> dict:
-        """Lấy danh sách các ca thi thuộc phòng thi do Giảng viên quản lý.
-
-        Args:
-            room_id: ID phòng thi cần lọc (0 để lấy mọi phòng GV quản lý).
-        Returns:
-            {"success": True, "sessions": [dict...]} hoặc {"success": False, "message": str}.
-        """
+        """Lấy danh sách các ca thi thuộc phòng thi do Giảng viên quản lý."""
         parts = self._lobby_send(f"LIST_MY_SESSIONS|{int(room_id)}").split("|")
         if len(parts) >= 3 and parts[:2] == ["OK", "SESSIONS"]:
             sessions = [
                 {"session_id": int(c[0]), "room_id": int(c[1]), "room_code": c[2], "room_name": c[3],
                  "exam_id": int(c[4]), "exam_title": c[5], "course_name": c[6], "session_name": c[7],
-                 "start_time": c[8], "end_time": c[9], "status": c[10]}
+                 "start_time": c[8], "end_time": c[9], "status": c[10],
+                 "room_type": c[11] if len(c) > 11 and c[11] else "official"}
                 for row in parts[2].split(";") if row
                 for c in [row.split("~")] if len(c) >= 11 and c[0].isdigit()
             ]
             return {"success": True, "sessions": sessions}
         return {"success": False, "message": self._map_error(parts, "Không thể tải danh sách ca thi.")}
 
-    def create_session(self, room_id: int, exam_id: int, session_name: str, start_time: str, end_time: str) -> dict:
-        """Tạo ca thi mới (mặc định trạng thái scheduled) gắn đề thi published vào phòng thi.
-
-        Args:
-            room_id:      ID phòng thi thuộc quyền quản lý của Giảng viên.
-            exam_id:      ID đề thi ở trạng thái published.
-            session_name: Tên ca thi (không chứa |, ;, ~).
-            start_time:   Thời gian bắt đầu ("YYYY-MM-DD HH:MM:SS").
-            end_time:     Thời gian kết thúc ("YYYY-MM-DD HH:MM:SS", sau start_time).
-        Returns:
-            {"success": True, "session_id": int, "message": str} hoặc {"success": False, "message": str}.
-        """
+    def create_session(self, room_id: int, exam_id: int, session_name: str, start_time: str = "", end_time: str = "") -> dict:
+        """Tạo ca thi mới (phòng luyện tập có thể bỏ trống start_time/end_time)."""
         clean = " ".join((session_name or "").split())
         if len(clean) < 2 or self._has_q_forbidden(clean):
             return {"success": False, "message": "Tên ca thi cần >= 2 ký tự và không chứa |, ;, ~."}
@@ -1118,6 +1174,22 @@ class NetworkClient:
                                 or type(option.get("is_correct")) is not int):
                             raise ValueError("Sai lựa chọn")
             return {"success": True, "result": result}
+        except (ValueError, TypeError, RecursionError):
+            return self._room_error("ERR|INVALID_RESPONSE")
+
+    def get_attempt_review(self, attempt_id):
+        """Lấy chi tiết bài làm kèm đáp án đúng/sai cho sinh viên ở phòng luyện tập."""
+        if not self._valid_room_id(attempt_id):
+            return self._room_error("ERR|INVALID_REQUEST")
+        response = self._lobby_send(f"GET_ATTEMPT_REVIEW|{attempt_id}")
+        parts = response.split("|", 2)
+        if len(parts) != 3 or parts[:2] != ["OK", "GET_ATTEMPT_REVIEW"]:
+            return {"success": False, "message": self._map_error(parts, "Chưa thể xem lại bài làm này.")}
+        try:
+            review = json.loads(parts[2])
+            if not isinstance(review, dict) or not isinstance(review.get("questions"), list):
+                raise ValueError("Dữ liệu xem lại không hợp lệ")
+            return {"success": True, "review": review}
         except (ValueError, TypeError, RecursionError):
             return self._room_error("ERR|INVALID_RESPONSE")
 

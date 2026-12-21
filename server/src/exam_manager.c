@@ -289,6 +289,189 @@ void manager_handle_list_chapters(sqlite3 *db, ClientSession *client, char *resp
     loggerWrite(LOG_INFO, "BANK", client->fd, client->user_id, "LIST_MY_CHAPTERS", "OK", "rows=%d", count);
 }
 
+void manager_handle_list_courses(sqlite3 *db, ClientSession *client, char *resp, size_t resp_size) {
+    if (!resp || resp_size == 0 || !require_approved_teacher(db, client, resp, resp_size)) return;
+
+    /* Lấy toàn bộ môn học kèm cờ đã phân công cho GV (1/0), số chương và số câu hỏi hiện có */
+    const char *sql =
+        "SELECT c.course_id, c.course_name, "
+        "EXISTS(SELECT 1 FROM teacher_courses tc WHERE tc.course_id=c.course_id AND tc.teacher_id=?1), "
+        "(SELECT COUNT(*) FROM chapters ch WHERE ch.course_id=c.course_id), "
+        "(SELECT COUNT(*) FROM questions q JOIN chapters ch ON ch.chapter_id=q.chapter_id WHERE ch.course_id=c.course_id) "
+        "FROM courses c ORDER BY c.course_id;";
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) {
+        snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Khong the tai danh sach mon hoc");
+        return;
+    }
+    sqlite3_bind_int(stmt, 1, client->user_id);
+
+    size_t offset = (size_t)snprintf(resp, resp_size, "OK|COURSES|");
+    int first = 1, count = 0;
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+        char cname[128];
+        sanitize_wire_text((const char *)sqlite3_column_text(stmt, 1), cname, sizeof(cname));
+        int w = snprintf(resp + offset, resp_size - offset, "%s%d~%s~%d~%d~%d",
+                         first ? "" : ";",
+                         sqlite3_column_int(stmt, 0),
+                         cname,
+                         sqlite3_column_int(stmt, 2),
+                         sqlite3_column_int(stmt, 3),
+                         sqlite3_column_int(stmt, 4));
+        if (w < 0 || (size_t)w >= resp_size - offset) break;
+        offset += (size_t)w;
+        first = 0;
+        count++;
+    }
+    sqlite3_finalize(stmt);
+    loggerWrite(LOG_INFO, "BANK", client->fd, client->user_id, "LIST_COURSES", "OK", "rows=%d", count);
+}
+
+void manager_handle_create_course(sqlite3 *db, ClientSession *client, const char *course_name, char *resp, size_t resp_size) {
+    if (!resp || resp_size == 0 || !require_approved_teacher(db, client, resp, resp_size)) return;
+    if (!course_name || strlen(course_name) < 2 || strlen(course_name) > 120 || has_forbidden_chars(course_name)) {
+        snprintf(resp, resp_size, "ERR|INVALID_PARAMS|Ten mon hoc phai tu 2 den 120 ky tu va khong chua ky tu cam");
+        return;
+    }
+
+    /* Tạo môn mới và tự động gắn môn đó cho giảng viên đang thao tác trong 1 transaction */
+    if (sqlite3_exec(db, "BEGIN IMMEDIATE;", NULL, NULL, NULL) != SQLITE_OK) {
+        snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Loi mo giao dich tao mon hoc");
+        return;
+    }
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(db, "INSERT INTO courses (course_name) VALUES (?);", -1, &stmt, NULL) != SQLITE_OK) {
+        sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
+        snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Loi tao mon hoc");
+        return;
+    }
+    sqlite3_bind_text(stmt, 1, course_name, -1, SQLITE_TRANSIENT);
+    int rc = sqlite3_step(stmt);
+    int errcode = sqlite3_extended_errcode(db);
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE) {
+        sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
+        if ((errcode & 0xFF) == SQLITE_CONSTRAINT) {
+            snprintf(resp, resp_size, "ERR|COURSE_EXISTS|Ten mon hoc nay da ton tai");
+        } else {
+            snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Khong the tao mon hoc moi");
+        }
+        return;
+    }
+
+    int new_cid = (int)sqlite3_last_insert_rowid(db);
+    if (sqlite3_prepare_v2(db, "INSERT OR IGNORE INTO teacher_courses (teacher_id, course_id) VALUES (?, ?);", -1, &stmt, NULL) != SQLITE_OK) {
+        sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
+        snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Loi gan mon cho giang vien");
+        return;
+    }
+    sqlite3_bind_int(stmt, 1, client->user_id);
+    sqlite3_bind_int(stmt, 2, new_cid);
+    rc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE || sqlite3_exec(db, "COMMIT;", NULL, NULL, NULL) != SQLITE_OK) {
+        sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
+        snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Khong the hoan tat tao mon hoc");
+        return;
+    }
+
+    snprintf(resp, resp_size, "OK|CREATE_COURSE|%d", new_cid);
+    loggerWrite(LOG_INFO, "BANK", client->fd, client->user_id, "CREATE_COURSE", "OK", "cid=%d", new_cid);
+}
+
+void manager_handle_toggle_teacher_course(sqlite3 *db, ClientSession *client, const char *course_id_str, const char *assign_str, char *resp, size_t resp_size) {
+    if (!resp || resp_size == 0 || !require_approved_teacher(db, client, resp, resp_size)) return;
+
+    int course_id = 0;
+    if (parse_non_neg_int(course_id_str, &course_id) != 0 || course_id <= 0) {
+        snprintf(resp, resp_size, "ERR|INVALID_PARAMS|Ma mon hoc khong hop le");
+        return;
+    }
+    if (!assign_str || (strcmp(assign_str, "0") != 0 && strcmp(assign_str, "1") != 0)) {
+        snprintf(resp, resp_size, "ERR|INVALID_PARAMS|Trang thai phan cong phai la 0 hoac 1");
+        return;
+    }
+
+    /* Kiểm tra môn học có tồn tại trong bảng courses */
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(db, "SELECT 1 FROM courses WHERE course_id=? LIMIT 1;", -1, &stmt, NULL) != SQLITE_OK) {
+        snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Loi kiem tra mon hoc");
+        return;
+    }
+    sqlite3_bind_int(stmt, 1, course_id);
+    int exists = (sqlite3_step(stmt) == SQLITE_ROW);
+    sqlite3_finalize(stmt);
+    if (!exists) {
+        snprintf(resp, resp_size, "ERR|COURSE_NOT_FOUND|Khong tim thay mon hoc");
+        return;
+    }
+
+    const char *sql = (assign_str[0] == '1')
+        ? "INSERT OR IGNORE INTO teacher_courses (teacher_id, course_id) VALUES (?, ?);"
+        : "DELETE FROM teacher_courses WHERE teacher_id=? AND course_id=?;";
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) {
+        snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Loi cap nhat mon phu trach");
+        return;
+    }
+    sqlite3_bind_int(stmt, 1, client->user_id);
+    sqlite3_bind_int(stmt, 2, course_id);
+    int rc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE) {
+        snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Khong the cap nhat mon phu trach");
+        return;
+    }
+
+    snprintf(resp, resp_size, "OK|TOGGLE_TEACHER_COURSE|%d|%s", course_id, assign_str);
+    loggerWrite(LOG_INFO, "BANK", client->fd, client->user_id, "TOGGLE_TEACHER_COURSE", "OK", "cid=%d assign=%s", course_id, assign_str);
+}
+
+void manager_handle_create_chapter(sqlite3 *db, ClientSession *client, const char *course_id_str, const char *title, char *resp, size_t resp_size) {
+    if (!resp || resp_size == 0 || !require_approved_teacher(db, client, resp, resp_size)) return;
+
+    int course_id = 0;
+    if (parse_non_neg_int(course_id_str, &course_id) != 0 || course_id <= 0) {
+        snprintf(resp, resp_size, "ERR|INVALID_PARAMS|Ma mon hoc khong hop le");
+        return;
+    }
+    if (!title || strlen(title) < 2 || strlen(title) > 120 || has_forbidden_chars(title)) {
+        snprintf(resp, resp_size, "ERR|INVALID_PARAMS|Ten chuong phai tu 2 den 120 ky tu va khong chua ky tu cam");
+        return;
+    }
+
+    /* Chỉ giảng viên đang phụ trách môn mới được thêm chương vào môn đó */
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(db, "SELECT 1 FROM teacher_courses WHERE course_id=? AND teacher_id=? LIMIT 1;", -1, &stmt, NULL) != SQLITE_OK) {
+        snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Loi kiem tra quyen mon hoc");
+        return;
+    }
+    sqlite3_bind_int(stmt, 1, course_id);
+    sqlite3_bind_int(stmt, 2, client->user_id);
+    int owns = (sqlite3_step(stmt) == SQLITE_ROW);
+    sqlite3_finalize(stmt);
+    if (!owns) {
+        snprintf(resp, resp_size, "ERR|FORBIDDEN|Ban chua nhan phu trach mon hoc nay");
+        return;
+    }
+
+    if (sqlite3_prepare_v2(db, "INSERT INTO chapters (course_id, title) VALUES (?, ?);", -1, &stmt, NULL) != SQLITE_OK) {
+        snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Loi tao chuong moi");
+        return;
+    }
+    sqlite3_bind_int(stmt, 1, course_id);
+    sqlite3_bind_text(stmt, 2, title, -1, SQLITE_TRANSIENT);
+    int rc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE) {
+        snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Khong the tao chuong moi");
+        return;
+    }
+
+    int new_chid = (int)sqlite3_last_insert_rowid(db);
+    snprintf(resp, resp_size, "OK|CREATE_CHAPTER|%d", new_chid);
+    loggerWrite(LOG_INFO, "BANK", client->fd, client->user_id, "CREATE_CHAPTER", "OK", "cid=%d chid=%d", course_id, new_chid);
+}
+
 void manager_handle_list_questions(sqlite3 *db, ClientSession *client, const char *course_id_str, const char *q_type, const char *difficulty, const char *keyword, char *resp, size_t resp_size) {
     if (!resp || resp_size == 0 || !require_approved_teacher(db, client, resp, resp_size)) return;
 
@@ -511,12 +694,64 @@ static int is_valid_timestamp(const char *s) {
     return mo >= 1 && mo <= 12 && da >= 1 && da <= 31 && hh >= 0 && hh <= 23 && mi >= 0 && mi <= 59 && ss >= 0 && ss <= 59;
 }
 
-/** @brief Đếm số câu hỏi hiện có trong ngân hàng của môn học course_id (trả -1 nếu lỗi DB). */
-static int count_course_questions(sqlite3 *db, int course_id) {
-    const char *sql = "SELECT COUNT(*) FROM questions q JOIN chapters ch ON ch.chapter_id=q.chapter_id WHERE ch.course_id=?;";
+/** @brief Kiểm tra và chuẩn hóa chuỗi danh sách chapter_id phân cách bởi dấu ',' thuộc course_id.
+ *         Trả về 0 nếu hợp lệ (clean_out chứa chuỗi gọn như "1,2" hoặc ""), -1 nếu có ID sai môn/sai định dạng. */
+static int validate_chapter_ids(sqlite3 *db, int course_id, const char *raw_ids, char *clean_out, size_t out_size) {
+    if (!clean_out || out_size == 0) return -1;
+    clean_out[0] = '\0';
+    if (!raw_ids || *raw_ids == '\0' || strcmp(raw_ids, "all") == 0) return 0;
+
+    char buf[512];
+    strncpy(buf, raw_ids, sizeof(buf) - 1);
+    buf[sizeof(buf) - 1] = '\0';
+
+    int seen[64];
+    int n_seen = 0;
+    size_t offset = 0;
+    char *items[64];
+    int n_items = split_inplace(buf, ',', items, 64);
+
+    for (int i = 0; i < n_items; i++) {
+        int ch_id = 0;
+        if (parse_non_neg_int(items[i], &ch_id) != 0 || ch_id <= 0) return -1;
+
+        /* Bỏ qua nếu ID bị lặp trong danh sách */
+        int dup = 0;
+        for (int j = 0; j < n_seen; j++) {
+            if (seen[j] == ch_id) { dup = 1; break; }
+        }
+        if (dup) continue;
+
+        /* Đảm bảo chương này thực sự thuộc môn học đang tạo đề */
+        sqlite3_stmt *stmt = NULL;
+        if (sqlite3_prepare_v2(db, "SELECT 1 FROM chapters WHERE chapter_id=? AND course_id=? LIMIT 1;", -1, &stmt, NULL) != SQLITE_OK) return -1;
+        sqlite3_bind_int(stmt, 1, ch_id);
+        sqlite3_bind_int(stmt, 2, course_id);
+        int ok = (sqlite3_step(stmt) == SQLITE_ROW);
+        sqlite3_finalize(stmt);
+        if (!ok) return -1;
+
+        if (n_seen < 64) seen[n_seen++] = ch_id;
+        int w = snprintf(clean_out + offset, out_size - offset, "%s%d", offset == 0 ? "" : ",", ch_id);
+        if (w < 0 || (size_t)w >= out_size - offset) return -1;
+        offset += (size_t)w;
+    }
+    return 0;
+}
+
+/** @brief Đếm số câu hỏi trong ngân hàng theo môn học, phạm vi chương (rỗng = cả môn) và độ khó (rỗng = mọi mức). */
+static int count_scoped_questions(sqlite3 *db, int course_id, const char *chapter_ids, const char *difficulty) {
+    const char *ch_filter = (chapter_ids && *chapter_ids) ? chapter_ids : "";
+    const char *diff_filter = (difficulty && *difficulty) ? difficulty : "";
+    const char *sql =
+        "SELECT COUNT(*) FROM questions q JOIN chapters ch ON ch.chapter_id=q.chapter_id "
+        "WHERE ch.course_id=?1 AND (?2='' OR instr(','||?2||',', ','||ch.chapter_id||',')>0) "
+        "AND (?3='' OR q.difficulty=?3);";
     sqlite3_stmt *stmt = NULL;
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) return -1;
     sqlite3_bind_int(stmt, 1, course_id);
+    sqlite3_bind_text(stmt, 2, ch_filter, -1, SQLITE_STATIC);
+    sqlite3_bind_text(stmt, 3, diff_filter, -1, SQLITE_STATIC);
     int cnt = (sqlite3_step(stmt) == SQLITE_ROW) ? sqlite3_column_int(stmt, 0) : -1;
     sqlite3_finalize(stmt);
     return cnt;
@@ -529,10 +764,13 @@ void manager_handle_list_exams(sqlite3 *db, ClientSession *client, const char *c
     int course_id = 0;
     if (parse_non_neg_int(course_id_str, &course_id) != 0) { snprintf(resp, resp_size, "ERR|INVALID_PARAMS|Ma mon hoc khong hop le"); return; }
 
-    /* Bước 2: Truy vấn đề thi kèm tên môn học và tổng câu hỏi hiện có trong ngân hàng của môn đó */
+    /* Bước 2: Truy vấn đề thi kèm số câu phù hợp phạm vi và các trường cấu hình (tương thích ngược ở 8 cột đầu) */
     const char *sql =
         "SELECT e.exam_id, e.course_id, c.course_name, e.title, e.duration_minute, e.question_count, e.status, "
-        "(SELECT COUNT(*) FROM questions q JOIN chapters ch ON ch.chapter_id=q.chapter_id WHERE ch.course_id=e.course_id) "
+        "(SELECT COUNT(*) FROM questions q JOIN chapters ch ON ch.chapter_id=q.chapter_id "
+        " WHERE ch.course_id=e.course_id AND (e.chapter_ids='' OR instr(','||e.chapter_ids||',', ','||ch.chapter_id||',')>0)), "
+        "e.mode, e.chapter_ids, e.easy_count, e.medium_count, e.hard_count, e.very_hard_count, e.balance_chapters, "
+        "coalesce((SELECT group_concat(ch.title, ', ') FROM chapters ch WHERE ch.course_id=e.course_id AND e.chapter_ids!='' AND instr(','||e.chapter_ids||',', ','||ch.chapter_id||',')>0), '') "
         "FROM exams e JOIN courses c ON c.course_id=e.course_id JOIN teacher_courses tc ON tc.course_id=c.course_id "
         "WHERE tc.teacher_id=? AND (?=0 OR e.course_id=?) ORDER BY e.exam_id DESC;";
     sqlite3_stmt *stmt = NULL;
@@ -543,13 +781,22 @@ void manager_handle_list_exams(sqlite3 *db, ClientSession *client, const char *c
     size_t offset = (size_t)snprintf(resp, resp_size, "OK|EXAMS|");
     int first = 1, count = 0;
     while (sqlite3_step(stmt) == SQLITE_ROW) {
-        char cname[128], title[256];
+        char cname[128], title[256], ch_ids[256], ch_names[512];
         sanitize_wire_text((const char *)sqlite3_column_text(stmt, 2), cname, sizeof(cname));
         sanitize_wire_text((const char *)sqlite3_column_text(stmt, 3), title, sizeof(title));
+        sanitize_wire_text((const char *)sqlite3_column_text(stmt, 9), ch_ids, sizeof(ch_ids));
+        sanitize_wire_text((const char *)sqlite3_column_text(stmt, 15), ch_names, sizeof(ch_names));
         const char *st = (const char *)sqlite3_column_text(stmt, 6);
-        int w = snprintf(resp + offset, resp_size - offset, "%s%d~%d~%s~%s~%d~%d~%s~%d", first ? "" : ";",
+        const char *mode = (const char *)sqlite3_column_text(stmt, 8);
+        int w = snprintf(resp + offset, resp_size - offset,
+                         "%s%d~%d~%s~%s~%d~%d~%s~%d~%s~%s~%d~%d~%d~%d~%d~%s",
+                         first ? "" : ";",
                          sqlite3_column_int(stmt, 0), sqlite3_column_int(stmt, 1), cname, title,
-                         sqlite3_column_int(stmt, 4), sqlite3_column_int(stmt, 5), st ? st : "draft", sqlite3_column_int(stmt, 7));
+                         sqlite3_column_int(stmt, 4), sqlite3_column_int(stmt, 5), st ? st : "draft",
+                         sqlite3_column_int(stmt, 7), mode ? mode : "official", ch_ids,
+                         sqlite3_column_int(stmt, 10), sqlite3_column_int(stmt, 11),
+                         sqlite3_column_int(stmt, 12), sqlite3_column_int(stmt, 13),
+                         sqlite3_column_int(stmt, 14), ch_names);
         if (w < 0 || (size_t)w >= resp_size - offset) break;
         offset += (size_t)w; first = 0; count++;
     }
@@ -557,46 +804,115 @@ void manager_handle_list_exams(sqlite3 *db, ClientSession *client, const char *c
     loggerWrite(LOG_INFO, "EXAM", client->fd, client->user_id, "LIST_EXAMS", "OK", "rows=%d", count);
 }
 
-void manager_handle_create_exam(sqlite3 *db, ClientSession *client, const char *course_id_str, const char *title, const char *duration_str, const char *q_count_str, const char *status, char *resp, size_t resp_size) {
+void manager_handle_create_exam_ex(sqlite3 *db, ClientSession *client, const char *course_id_str, const char *title,
+                                   const char *duration_str, const char *q_count_str, const char *status,
+                                   const char *mode, const char *chapter_ids_str,
+                                   const char *easy_str, const char *medium_str, const char *hard_str,
+                                   const char *very_hard_str, const char *balance_str,
+                                   char *resp, size_t resp_size) {
     if (!resp || resp_size == 0 || !require_approved_teacher(db, client, resp, resp_size)) return;
 
-    /* Bước 1: Kiểm tra định dạng đầu vào và các ràng buộc miền giá trị */
+    /* Bước 1: Kiểm tra chế độ đề thi (official: thi thật, practice: luyện tập bỏ thời lượng) */
+    const char *exam_mode = (mode && *mode) ? mode : "official";
+    if (strcmp(exam_mode, "official") != 0 && strcmp(exam_mode, "practice") != 0) {
+        snprintf(resp, resp_size, "ERR|INVALID_PARAMS|Che do de thi phai la official hoac practice"); return;
+    }
+
     int course_id = 0, duration = 0, q_count = 0;
     if (parse_non_neg_int(course_id_str, &course_id) != 0 || course_id <= 0 ||
-        parse_non_neg_int(duration_str, &duration) != 0 || duration <= 0 ||
+        parse_non_neg_int(duration_str, &duration) != 0 ||
         parse_non_neg_int(q_count_str, &q_count) != 0 || q_count <= 0) {
-        snprintf(resp, resp_size, "ERR|INVALID_PARAMS|Mon hoc, thoi luong va so cau hoi phai la so duong"); return;
+        snprintf(resp, resp_size, "ERR|INVALID_PARAMS|Mon hoc va so cau hoi phai hop le"); return;
     }
-    if (!title || !*title || has_forbidden_chars(title)) { snprintf(resp, resp_size, "ERR|INVALID_PARAMS|Tieu de de thi khong hop le"); return; }
+    if (strcmp(exam_mode, "official") == 0 && duration <= 0) {
+        snprintf(resp, resp_size, "ERR|INVALID_PARAMS|De thi that bat buoc thoi luong lon hon 0 phut"); return;
+    }
+    if (strcmp(exam_mode, "practice") == 0) {
+        duration = 0; /* Đề luyện tập không áp dụng thời lượng */
+    }
+    if (!title || !*title || has_forbidden_chars(title)) {
+        snprintf(resp, resp_size, "ERR|INVALID_PARAMS|Tieu de de thi khong hop le"); return;
+    }
     if (!status || (strcmp(status, "draft") != 0 && strcmp(status, "published") != 0)) {
         snprintf(resp, resp_size, "ERR|INVALID_STATUS|Trang thai de thi chi chap nhan draft hoac published"); return;
     }
 
-    /* Bước 2: Xác minh quyền phụ trách môn học và đủ câu hỏi trong ngân hàng nếu xuất bản ngay */
+    int easy = 0, medium = 0, hard = 0, very_hard = 0, balance = 0;
+    if (parse_non_neg_int(easy_str && *easy_str ? easy_str : "0", &easy) != 0 ||
+        parse_non_neg_int(medium_str && *medium_str ? medium_str : "0", &medium) != 0 ||
+        parse_non_neg_int(hard_str && *hard_str ? hard_str : "0", &hard) != 0 ||
+        parse_non_neg_int(very_hard_str && *very_hard_str ? very_hard_str : "0", &very_hard) != 0 ||
+        parse_non_neg_int(balance_str && *balance_str ? balance_str : "0", &balance) != 0 ||
+        (balance != 0 && balance != 1)) {
+        snprintf(resp, resp_size, "ERR|INVALID_PARAMS|Cau hinh phan bo cau hoi khong hop le"); return;
+    }
+    if (easy + medium + hard + very_hard > q_count) {
+        snprintf(resp, resp_size, "ERR|INVALID_PARAMS|Tong so cau theo do kho (%d) vuot qua tong so cau cua de (%d)",
+                 easy + medium + hard + very_hard, q_count);
+        return;
+    }
+
+    /* Bước 2: Xác minh quyền phụ trách môn học và tính hợp lệ của các chương được chọn */
     int own = check_teacher_pair(db, "SELECT 1 FROM teacher_courses WHERE course_id=? AND teacher_id=? LIMIT 1;", course_id, client->user_id);
     if (own < 0) { snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Loi kiem tra quyen mon hoc"); return; }
     if (own == 0) { snprintf(resp, resp_size, "ERR|FORBIDDEN|Ban khong duoc phan cong mon hoc nay"); return; }
-    if (strcmp(status, "published") == 0) {
-        int avail = count_course_questions(db, course_id);
-        if (avail < 0) { snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Loi dem cau hoi ngan hang"); return; }
-        if (avail < q_count) { snprintf(resp, resp_size, "ERR|INSUFFICIENT_QUESTIONS|Ngan hang mon hoc moi co %d cau hoi (de can %d cau)", avail, q_count); return; }
+
+    char clean_chapters[512] = {0};
+    if (validate_chapter_ids(db, course_id, chapter_ids_str, clean_chapters, sizeof(clean_chapters)) != 0) {
+        snprintf(resp, resp_size, "ERR|INVALID_PARAMS|Danh sach chuong duoc chon khong thuoc mon hoc nay"); return;
     }
 
-    /* Bước 3: Lưu đề thi mới vào bảng exams */
-    const char *sql = "INSERT INTO exams (course_id, created_by, title, duration_minute, question_count, status) VALUES (?, ?, ?, ?, ?, ?);";
+    /* Bước 3: Nếu xuất bản ngay -> kiểm tra tổng câu hỏi và từng mức độ khó trong phạm vi đã chọn */
+    if (strcmp(status, "published") == 0) {
+        int avail = count_scoped_questions(db, course_id, clean_chapters, "");
+        if (avail < 0) { snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Loi dem cau hoi ngan hang"); return; }
+        if (avail < q_count) {
+            snprintf(resp, resp_size, "ERR|INSUFFICIENT_QUESTIONS|Pham vi da chon moi co %d cau hoi (de can %d cau)", avail, q_count);
+            return;
+        }
+        const char *diff_keys[4] = {"easy", "medium", "hard", "very_hard"};
+        const char *diff_names[4] = {"De", "Trung binh", "Kho", "Cuc kho"};
+        int diff_req[4] = {easy, medium, hard, very_hard};
+        for (int i = 0; i < 4; i++) {
+            if (diff_req[i] <= 0) continue;
+            int d_avail = count_scoped_questions(db, course_id, clean_chapters, diff_keys[i]);
+            if (d_avail < 0) { snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Loi dem cau hoi theo do kho"); return; }
+            if (d_avail < diff_req[i]) {
+                snprintf(resp, resp_size, "ERR|INSUFFICIENT_QUESTIONS|Muc %s chi co %d cau (yeu cau %d cau)", diff_names[i], d_avail, diff_req[i]);
+                return;
+            }
+        }
+    }
+
+    /* Bước 4: Lưu đề thi mới vào bảng exams */
+    const char *sql =
+        "INSERT INTO exams (course_id, created_by, title, duration_minute, question_count, status, "
+        "mode, chapter_ids, easy_count, medium_count, hard_count, very_hard_count, balance_chapters) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
     sqlite3_stmt *stmt = NULL;
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) { snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Loi tao de thi"); return; }
     sqlite3_bind_int(stmt, 1, course_id); sqlite3_bind_int(stmt, 2, client->user_id);
     sqlite3_bind_text(stmt, 3, title, -1, SQLITE_TRANSIENT);
     sqlite3_bind_int(stmt, 4, duration); sqlite3_bind_int(stmt, 5, q_count);
     sqlite3_bind_text(stmt, 6, status, -1, SQLITE_STATIC);
+    sqlite3_bind_text(stmt, 7, exam_mode, -1, SQLITE_STATIC);
+    sqlite3_bind_text(stmt, 8, clean_chapters, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int(stmt, 9, easy); sqlite3_bind_int(stmt, 10, medium);
+    sqlite3_bind_int(stmt, 11, hard); sqlite3_bind_int(stmt, 12, very_hard);
+    sqlite3_bind_int(stmt, 13, balance);
     int rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
     if (rc != SQLITE_DONE) { snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Khong the luu de thi moi"); return; }
 
     long long exam_id = (long long)sqlite3_last_insert_rowid(db);
     snprintf(resp, resp_size, "OK|CREATE_EXAM|%lld", exam_id);
-    loggerWrite(LOG_INFO, "EXAM", client->fd, client->user_id, "CREATE_EXAM", "OK", "eid=%lld", exam_id);
+    loggerWrite(LOG_INFO, "EXAM", client->fd, client->user_id, "CREATE_EXAM", "OK", "eid=%lld mode=%s", exam_id, exam_mode);
+}
+
+void manager_handle_create_exam(sqlite3 *db, ClientSession *client, const char *course_id_str, const char *title, const char *duration_str, const char *q_count_str, const char *status, char *resp, size_t resp_size) {
+    /* Giữ nguyên hàm cũ (5 tham số) cho tương thích ngược với giao thức/test trước đây */
+    manager_handle_create_exam_ex(db, client, course_id_str, title, duration_str, q_count_str, status,
+                                  "official", "", "0", "0", "0", "0", "0", resp, resp_size);
 }
 
 void manager_handle_list_sessions(sqlite3 *db, ClientSession *client, const char *room_id_str, char *resp, size_t resp_size) {
@@ -608,14 +924,15 @@ void manager_handle_list_sessions(sqlite3 *db, ClientSession *client, const char
 
     /* Bước 2: Join sessions -> exam_rooms -> exams -> courses, lọc theo exam_rooms.managed_by */
     const char *sql =
-        "SELECT s.session_id, r.room_id, r.room_code, r.room_name, e.exam_id, e.title, c.course_name, s.session_name, s.start_time, s.end_time, s.status "
+        "SELECT s.session_id, r.room_id, r.room_code, r.room_name, e.exam_id, e.title, c.course_name, "
+        "s.session_name, s.start_time, s.end_time, s.status, r.type "
         "FROM sessions s JOIN exam_rooms r ON r.room_id=s.room_id JOIN exams e ON e.exam_id=s.exam_id JOIN courses c ON c.course_id=e.course_id "
         "WHERE r.managed_by=? AND (?=0 OR r.room_id=?) ORDER BY s.session_id DESC;";
     sqlite3_stmt *stmt = NULL;
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) { snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Loi tai danh sach ca thi"); return; }
     sqlite3_bind_int(stmt, 1, client->user_id); sqlite3_bind_int(stmt, 2, room_id); sqlite3_bind_int(stmt, 3, room_id);
 
-    /* Bước 3: Ghi 11 trường thông tin từng ca thi về client */
+    /* Bước 3: Ghi thông tin từng ca thi về client (nối thêm room_type ở cuối cho UI phân biệt practice/official) */
     size_t offset = (size_t)snprintf(resp, resp_size, "OK|SESSIONS|");
     int first = 1, count = 0;
     while (sqlite3_step(stmt) == SQLITE_ROW) {
@@ -625,10 +942,12 @@ void manager_handle_list_sessions(sqlite3 *db, ClientSession *client, const char
         sanitize_wire_text((const char *)sqlite3_column_text(stmt, 5), etitle, sizeof(etitle));
         sanitize_wire_text((const char *)sqlite3_column_text(stmt, 6), cname, sizeof(cname));
         sanitize_wire_text((const char *)sqlite3_column_text(stmt, 7), sname, sizeof(sname));
-        const char *st = (const char *)sqlite3_column_text(stmt, 8), *en = (const char *)sqlite3_column_text(stmt, 9), *status = (const char *)sqlite3_column_text(stmt, 10);
-        int w = snprintf(resp + offset, resp_size - offset, "%s%d~%d~%s~%s~%d~%s~%s~%s~%s~%s~%s", first ? "" : ";",
+        const char *st = (const char *)sqlite3_column_text(stmt, 8), *en = (const char *)sqlite3_column_text(stmt, 9);
+        const char *status = (const char *)sqlite3_column_text(stmt, 10), *rtype = (const char *)sqlite3_column_text(stmt, 11);
+        int w = snprintf(resp + offset, resp_size - offset, "%s%d~%d~%s~%s~%d~%s~%s~%s~%s~%s~%s~%s", first ? "" : ";",
                          sqlite3_column_int(stmt, 0), sqlite3_column_int(stmt, 1), rcode, rname,
-                         sqlite3_column_int(stmt, 4), etitle, cname, sname, st ? st : "", en ? en : "", status ? status : "");
+                         sqlite3_column_int(stmt, 4), etitle, cname, sname,
+                         st ? st : "", en ? en : "", status ? status : "", rtype ? rtype : "official");
         if (w < 0 || (size_t)w >= resp_size - offset) break;
         offset += (size_t)w; first = 0; count++;
     }
@@ -639,48 +958,79 @@ void manager_handle_list_sessions(sqlite3 *db, ClientSession *client, const char
 void manager_handle_create_session(sqlite3 *db, ClientSession *client, const char *room_id_str, const char *exam_id_str, const char *session_name, const char *start_time, const char *end_time, char *resp, size_t resp_size) {
     if (!resp || resp_size == 0 || !require_approved_teacher(db, client, resp, resp_size)) return;
 
-    /* Bước 1: Kiểm tra room_id, exam_id, tên ca thi và định dạng mốc thời gian bắt đầu < kết thúc */
+    /* Bước 1: Kiểm tra room_id, exam_id và tên ca thi */
     int room_id = 0, exam_id = 0;
     if (parse_non_neg_int(room_id_str, &room_id) != 0 || room_id <= 0 || parse_non_neg_int(exam_id_str, &exam_id) != 0 || exam_id <= 0) {
         snprintf(resp, resp_size, "ERR|INVALID_PARAMS|Ma phong va ma de thi phai la so duong"); return;
     }
-    if (!session_name || !*session_name || has_forbidden_chars(session_name)) { snprintf(resp, resp_size, "ERR|INVALID_PARAMS|Ten ca thi khong hop le"); return; }
-    if (!is_valid_timestamp(start_time) || !is_valid_timestamp(end_time) || strcmp(start_time, end_time) >= 0) {
-        snprintf(resp, resp_size, "ERR|INVALID_TIME_RANGE|Thoi gian phai theo dinh dang YYYY-MM-DD HH:MM:SS va bat dau truoc ket thuc"); return;
+    if (!session_name || !*session_name || has_forbidden_chars(session_name)) {
+        snprintf(resp, resp_size, "ERR|INVALID_PARAMS|Ten ca thi khong hop le"); return;
     }
 
-    /* Bước 2: Kiểm tra GV là chủ phòng (managed_by) */
-    int own_room = check_teacher_pair(db, "SELECT 1 FROM exam_rooms WHERE room_id=? AND managed_by=? LIMIT 1;", room_id, client->user_id);
-    if (own_room < 0) { snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Loi kiem tra quyen phong thi"); return; }
-    if (own_room == 0) { snprintf(resp, resp_size, "ERR|FORBIDDEN|Ban khong quan ly phong thi nay"); return; }
-
-    /* Bước 3: Kiểm tra đề thi thuộc môn GV phụ trách và đã ở trạng thái published */
-    const char *e_sql = "SELECT e.status FROM exams e JOIN teacher_courses tc ON tc.course_id=e.course_id WHERE e.exam_id=? AND tc.teacher_id=? LIMIT 1;";
+    /* Bước 2: Đọc quyền quản lý phòng và loại phòng (official hay practice) */
     sqlite3_stmt *stmt = NULL;
+    const char *r_sql = "SELECT managed_by, type FROM exam_rooms WHERE room_id=? LIMIT 1;";
+    if (sqlite3_prepare_v2(db, r_sql, -1, &stmt, NULL) != SQLITE_OK) { snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Loi kiem tra phong thi"); return; }
+    sqlite3_bind_int(stmt, 1, room_id);
+    int rc = sqlite3_step(stmt);
+    int owner_id = -1;
+    char room_type[16] = {0};
+    if (rc == SQLITE_ROW) {
+        owner_id = sqlite3_column_int(stmt, 0);
+        if (sqlite3_column_text(stmt, 1)) strncpy(room_type, (const char *)sqlite3_column_text(stmt, 1), sizeof(room_type) - 1);
+    }
+    sqlite3_finalize(stmt);
+    if (rc == SQLITE_DONE) { snprintf(resp, resp_size, "ERR|FORBIDDEN|Ban khong quan ly phong thi nay"); return; }
+    if (rc != SQLITE_ROW) { snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Loi truy van phong thi"); return; }
+    if (owner_id != client->user_id) { snprintf(resp, resp_size, "ERR|FORBIDDEN|Ban khong quan ly phong thi nay"); return; }
+
+    /* Nếu là phòng Thi thật -> bắt buộc có khung giờ mở/đóng hợp lệ. Phòng Luyện tập -> bỏ qua lịch */
+    int is_practice = (strcmp(room_type, "practice") == 0);
+    const char *save_start = "";
+    const char *save_end = "";
+    if (!is_practice) {
+        if (!is_valid_timestamp(start_time) || !is_valid_timestamp(end_time) || strcmp(start_time, end_time) >= 0) {
+            snprintf(resp, resp_size, "ERR|INVALID_TIME_RANGE|Thoi gian phai theo dinh dang YYYY-MM-DD HH:MM:SS va bat dau truoc ket thuc"); return;
+        }
+        save_start = start_time;
+        save_end = end_time;
+    }
+
+    /* Bước 3: Kiểm tra đề thi thuộc môn GV phụ trách, trạng thái published và đúng chế độ với phòng */
+    const char *e_sql = "SELECT e.status, e.mode FROM exams e JOIN teacher_courses tc ON tc.course_id=e.course_id WHERE e.exam_id=? AND tc.teacher_id=? LIMIT 1;";
     if (sqlite3_prepare_v2(db, e_sql, -1, &stmt, NULL) != SQLITE_OK) { snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Loi kiem tra de thi"); return; }
     sqlite3_bind_int(stmt, 1, exam_id); sqlite3_bind_int(stmt, 2, client->user_id);
-    int rc = sqlite3_step(stmt);
-    char ex_status[32] = {0};
-    if (rc == SQLITE_ROW && sqlite3_column_text(stmt, 0)) strncpy(ex_status, (const char *)sqlite3_column_text(stmt, 0), sizeof(ex_status) - 1);
+    rc = sqlite3_step(stmt);
+    char ex_status[32] = {0}, ex_mode[32] = {0};
+    if (rc == SQLITE_ROW) {
+        if (sqlite3_column_text(stmt, 0)) strncpy(ex_status, (const char *)sqlite3_column_text(stmt, 0), sizeof(ex_status) - 1);
+        if (sqlite3_column_text(stmt, 1)) strncpy(ex_mode, (const char *)sqlite3_column_text(stmt, 1), sizeof(ex_mode) - 1);
+    }
     sqlite3_finalize(stmt);
     if (rc == SQLITE_DONE) { snprintf(resp, resp_size, "ERR|EXAM_NOT_FOUND|De thi khong ton tai hoac khong thuoc mon ban phu trach"); return; }
     if (rc != SQLITE_ROW) { snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Loi truy van de thi"); return; }
     if (strcmp(ex_status, "published") != 0) { snprintf(resp, resp_size, "ERR|EXAM_NOT_PUBLISHED|Chi co the gan de thi o trang thai published vao ca thi"); return; }
+    if (strcmp(ex_mode, room_type) != 0) {
+        snprintf(resp, resp_size, is_practice
+                 ? "ERR|MODE_MISMATCH|Phong luyen tap chi nhan de thi che do luyen tap"
+                 : "ERR|MODE_MISMATCH|Phong thi that chi nhan de thi che do thi that");
+        return;
+    }
 
     /* Bước 4: Tạo ca thi mới ở trạng thái scheduled (chờ GV bấm Mở thi -> running) */
     const char *ins = "INSERT INTO sessions (room_id, exam_id, session_name, start_time, end_time, status) VALUES (?, ?, ?, ?, ?, 'scheduled');";
     if (sqlite3_prepare_v2(db, ins, -1, &stmt, NULL) != SQLITE_OK) { snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Loi tao ca thi"); return; }
     sqlite3_bind_int(stmt, 1, room_id); sqlite3_bind_int(stmt, 2, exam_id);
     sqlite3_bind_text(stmt, 3, session_name, -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(stmt, 4, start_time, -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(stmt, 5, end_time, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 4, save_start, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 5, save_end, -1, SQLITE_TRANSIENT);
     rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
     if (rc != SQLITE_DONE) { snprintf(resp, resp_size, "ERR|DATABASE_ERROR|Khong the tao ca thi"); return; }
 
     long long sid = (long long)sqlite3_last_insert_rowid(db);
     snprintf(resp, resp_size, "OK|CREATE_SESSION|%lld", sid);
-    loggerWrite(LOG_INFO, "SESSION", client->fd, client->user_id, "CREATE_SESSION", "OK", "sid=%lld room=%d", sid, room_id);
+    loggerWrite(LOG_INFO, "SESSION", client->fd, client->user_id, "CREATE_SESSION", "OK", "sid=%lld room=%d type=%s", sid, room_id, room_type);
 }
 
 void manager_handle_update_session_status(sqlite3 *db, ClientSession *client, const char *session_id_str, const char *new_status, char *resp, size_t resp_size) {

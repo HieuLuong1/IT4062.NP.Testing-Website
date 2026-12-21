@@ -5,7 +5,9 @@ from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QTableWidgetItem, QHeaderView, QAbstractItemView, QStackedWidget, QMessageBox,
+    QScrollArea, QFrame, QDialog
 )
+from ui.theme import apply_theme, PRIMARY_BUTTON_STYLE
 from workers.room_lobby_worker import RoomLobbyWorker
 from ui.components.session_questions import SessionQuestions
 from ui.components.session_monitor import SessionMonitor
@@ -15,6 +17,144 @@ from ui.components.practice_results import show_practice_review, choose_practice
 STATUS_LABELS = {"scheduled": "Chưa mở", "running": "Đang diễn ra",
                  "completed": "Đã kết thúc", "cancelled": "Đã hủy"}
 ATTEMPT_LABELS = {"in_progress": "Đang làm", "submitted": "Đã nộp", "cancelled_cheat": "Đã hủy"}
+
+
+class PracticeReviewDialog(QDialog):
+    """Hộp thoại xem lại bài làm và đáp án chi tiết cho phòng luyện tập."""
+
+    def __init__(self, review: dict, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(f"Xem lại bài luyện tập — {review.get('exam_title', '')}")
+        self.setMinimumSize(720, 560)
+        apply_theme(self)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(20, 16, 20, 16)
+        root.setSpacing(12)
+
+        questions = review.get("questions", [])
+        correct_cnt = sum(1 for q in questions if q.get("is_correct"))
+
+        summary = QFrame()
+        summary.setObjectName("reviewHdrCard")
+        summary.setStyleSheet("QFrame#reviewHdrCard { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; }")
+        slay = QHBoxLayout(summary)
+        slay.setContentsMargins(16, 12, 16, 12)
+        slay.setSpacing(12)
+        info_col = QVBoxLayout()
+        info_col.setSpacing(3)
+        lbl_title = QLabel(f"{review.get('session_name', '')} — {review.get('exam_title', '')}")
+        lbl_title.setTextFormat(Qt.TextFormat.PlainText)
+        lbl_title.setWordWrap(True)
+        lbl_title.setStyleSheet("font-size: 16px; font-weight: 700; color: #1e3c72; border: none;")
+        lbl_sub = QLabel(f"Nộp lúc: {review.get('submit_at', '')}   •   Số câu đúng: {correct_cnt}/{len(questions)}")
+        lbl_sub.setStyleSheet("font-size: 13px; color: #64748b; border: none;")
+        info_col.addWidget(lbl_title)
+        info_col.addWidget(lbl_sub)
+        slay.addLayout(info_col, 1)
+
+        lbl_score = QLabel(f"{float(review.get('score', 0.0)):.2f} / 10")
+        lbl_score.setStyleSheet(
+            "background: #eff6ff; color: #1e3c72; font-size: 18px; font-weight: 700; "
+            "border: 1px solid #bfdbfe; border-radius: 8px; padding: 8px 14px;"
+        )
+        slay.addWidget(lbl_score)
+        root.addWidget(summary)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        body = QWidget()
+        blay = QVBoxLayout(body)
+        blay.setContentsMargins(0, 0, 4, 0)
+        blay.setSpacing(10)
+
+        for idx, q in enumerate(questions, 1):
+            is_ok = bool(q.get("is_correct"))
+            card = QFrame()
+            card.setObjectName("reviewQCard")
+            card.setStyleSheet("QFrame#reviewQCard { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; }")
+            clay = QVBoxLayout(card)
+            clay.setContentsMargins(14, 12, 14, 12)
+            clay.setSpacing(8)
+
+            qtop = QHBoxLayout()
+            qtype_map = {
+                "single_choice": "Chọn 1 đáp án",
+                "multiple_choice": "Chọn nhiều đáp án",
+                "short_answer": "Trả lời ngắn",
+            }
+            qtype_txt = qtype_map.get(q.get("question_type", ""), "")
+            title_prefix = f"Câu {idx}." + (f" ({qtype_txt})" if qtype_txt else "")
+            q_lbl = QLabel(f"{title_prefix} {q.get('content', '')}")
+            q_lbl.setTextFormat(Qt.TextFormat.PlainText)
+            q_lbl.setWordWrap(True)
+            q_lbl.setStyleSheet("font-size: 14px; font-weight: 600; color: #1f2937; border: none;")
+            qtop.addWidget(q_lbl, 1)
+
+            badge = QLabel("✓ Đúng" if is_ok else "✗ Sai")
+            badge.setStyleSheet(
+                "background: #dcfce7; color: #166534; font-weight: 700; font-size: 12px; border: none; border-radius: 10px; padding: 3px 10px;"
+                if is_ok else
+                "background: #fee2e2; color: #b91c1c; font-weight: 700; font-size: 12px; border: none; border-radius: 10px; padding: 3px 10px;"
+            )
+            qtop.addWidget(badge, 0, Qt.AlignmentFlag.AlignTop)
+            clay.addLayout(qtop)
+
+            if q.get("question_type") == "short_answer":
+                stu = q.get("student_text", "") or "(Chưa trả lời)"
+                acc = ", ".join(q.get("accepted_answers", []))
+                lbl_stu = QLabel(f"Câu trả lời của bạn: {stu}")
+                lbl_stu.setTextFormat(Qt.TextFormat.PlainText)
+                lbl_stu.setWordWrap(True)
+                lbl_stu.setStyleSheet(
+                    f"padding: 7px 10px; border-radius: 6px; font-size: 13px; "
+                    f"background: {'#dcfce7' if is_ok else '#fee2e2'}; color: {'#166534' if is_ok else '#991b1b'};"
+                )
+                lbl_key = QLabel(f"Đáp án được chấp nhận: {acc}")
+                lbl_key.setTextFormat(Qt.TextFormat.PlainText)
+                lbl_key.setWordWrap(True)
+                lbl_key.setStyleSheet(
+                    "padding: 7px 10px; border-radius: 6px; font-size: 13px; "
+                    "background: #f0fdfa; color: #0f766e; border: 1px solid #99f6e4;"
+                )
+                clay.addWidget(lbl_stu)
+                clay.addWidget(lbl_key)
+            else:
+                for o_idx, opt in enumerate(q.get("options", [])):
+                    letter = chr(ord("A") + o_idx)
+                    sel = bool(opt.get("selected"))
+                    corr = bool(opt.get("is_correct"))
+                    tag = ""
+                    if sel and corr:
+                        tag = "  [Ý đúng • Bạn đã chọn]"
+                        st = "background: #dcfce7; color: #166534; border: 1px solid #86efac; font-weight: 600;"
+                    elif corr:
+                        tag = "  [Ý đúng • Bạn bỏ sót]"
+                        st = "background: #fef9c3; color: #854d0e; border: 1px solid #fde047;"
+                    elif sel:
+                        tag = "  [Ý sai • Bạn đã chọn]"
+                        st = "background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5;"
+                    else:
+                        st = "background: #f8fafc; color: #475569; border: 1px solid #e2e8f0;"
+                    olbl = QLabel(f"{letter}. {opt.get('content', '')}{tag}")
+                    olbl.setTextFormat(Qt.TextFormat.PlainText)
+                    olbl.setWordWrap(True)
+                    olbl.setStyleSheet(f"{st} padding: 7px 10px; border-radius: 6px; font-size: 13px;")
+                    clay.addWidget(olbl)
+            blay.addWidget(card)
+
+        blay.addStretch()
+        scroll.setWidget(body)
+        root.addWidget(scroll, 1)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+        btn_close = QPushButton("Đóng")
+        btn_close.setStyleSheet(PRIMARY_BUTTON_STYLE)
+        btn_close.clicked.connect(self.accept)
+        btn_row.addWidget(btn_close)
+        root.addLayout(btn_row)
 
 
 class RoomLobby(QWidget):
@@ -27,11 +167,13 @@ class RoomLobby(QWidget):
         self.network, self.room_id = network, room_id
         self.student_mode = not can_manage
         self.can_manage = can_manage
+        self.room_type = "official"
         self.worker = None
         self.access_ok = False
         self.server_time = ""
         self.sessions = []
         self.row_buttons = []
+        self.practice_buttons = []
         self.monitor_buttons = []
         self.active = False
         root = QVBoxLayout(self)
@@ -100,9 +242,21 @@ class RoomLobby(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(8, QHeaderView.ResizeMode.Fixed)
         self.table.setColumnWidth(8, 160 if self.student_mode else 140)
         style_room_table(self.table)
-        card, card_layout = make_room_card()
+        self.table_card, card_layout = make_room_card()
         card_layout.addWidget(self.table)
-        layout.addWidget(card, 1)
+        layout.addWidget(self.table_card, 1)
+
+        # Khung luyện tập dành riêng cho sinh viên ở phòng practice (chia Bài theo Chương & Bài Tổng hợp)
+        self.practice_scroll = QScrollArea()
+        self.practice_scroll.setWidgetResizable(True)
+        self.practice_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.practice_container = QWidget()
+        self.practice_layout = QVBoxLayout(self.practice_container)
+        self.practice_layout.setContentsMargins(0, 0, 4, 0)
+        self.practice_layout.setSpacing(14)
+        self.practice_scroll.setWidget(self.practice_container)
+        self.practice_scroll.setVisible(False)
+        layout.addWidget(self.practice_scroll, 1)
         self.message = QLabel()
         self.message.setWordWrap(True)
         self.message.hide()
@@ -191,6 +345,10 @@ class RoomLobby(QWidget):
             dialog.exec()
             if self.active:
                 self.timer.start()
+        elif self.action == "review":
+            PracticeReviewDialog(result["review"], self).exec()
+            if self.active:
+                self.timer.start()
 
     def _apply_details(self, details):
         self.access_ok = True
@@ -198,40 +356,54 @@ class RoomLobby(QWidget):
         self.server_time = details["server_time"]
         self.sessions = details["sessions"]
         self.can_manage = bool(details["can_manage"])
+        self.room_type = details.get("type", "official")
         self.title.setText(details["room_name"])
         # Thông tin phụ giữ ở tooltip, không lặp lại thành nhiều subtitle.
-        mode = "Thi thật" if details["type"] == "official" else "Luyện tập"
+        mode = "Thi thật" if self.room_type == "official" else "Luyện tập"
         visibility = "Công khai" if details["visibility"] == "public" else "Riêng tư"
         self.title.setToolTip(f"{details['teacher_name']} • {mode} • {visibility}")
         self._render_sessions()
-        self._message("" if self.sessions else "Phòng chưa có kíp thi.")
+        self._message("" if self.sessions else "Phòng chưa có bài thi / kíp thi.")
 
     def _session_action(self, session):
         """Trạng thái lượt cá nhân được ưu tiên hơn trạng thái kíp để không cho thi lại."""
         attempt = session.get("attempt")
-        if attempt and attempt["status"] == "submitted" and not getattr(self, "practice", False):
+        if attempt and attempt["status"] == "submitted" and self.room_type != "practice":
             return "Xem kết quả", "result", True
         if attempt and attempt["status"] == "cancelled_cheat":
             return "Đã hủy", None, False
-        eligible = (session["status"] == "running"
-                    and session["start_time"] <= self.server_time < session["end_time"])
-        if getattr(self, "practice", False):
+        if self.room_type == "practice":
+            eligible = (session["status"] == "running")
             text = "Tiếp tục" if attempt and attempt["status"] == "in_progress" else "Luyện tập lại" if attempt else "Luyện tập"
         else:
+            eligible = (session["status"] == "running"
+                        and session["start_time"] <= self.server_time < session["end_time"])
             text = "Tiếp tục" if attempt else "Vào thi"
         return text, "start_attempt", eligible
 
     def _render_sessions(self):
         self.row_buttons.clear()
+        self.practice_buttons.clear()
         self.monitor_buttons.clear()
         self.history_buttons = []
+        use_practice_cards = (self.student_mode and self.room_type == "practice")
+        self.table_card.setVisible(not use_practice_cards)
+        self.practice_scroll.setVisible(use_practice_cards)
+
+        if use_practice_cards:
+            self._render_practice_cards()
+            self._update_buttons()
+            return
         self.table.setRowCount(0)
         self.table.setRowCount(len(self.sessions))
         for row, session in enumerate(self.sessions):
             attempt = session.get("attempt")
             progress = ATTEMPT_LABELS[attempt["status"]] if attempt else "Chưa làm"
+            dur_label = "Không giới hạn" if self.room_type == "practice" else f"{session['duration_minute']} phút"
+            st_label = session["start_time"] or "—"
+            en_label = session["end_time"] or "—"
             values = (session["session_name"], session["course_name"], session["exam_title"],
-                      f"{session['duration_minute']} phút", session["start_time"], session["end_time"],
+                      dur_label, st_label, en_label,
                       STATUS_LABELS[session["status"]], progress)
             for column, value in enumerate(values):
                 item = QTableWidgetItem(value)
@@ -284,6 +456,108 @@ class RoomLobby(QWidget):
         if session is None:
             return
         self._request("history", (session_id, 0))
+
+    def _render_practice_cards(self):
+        """Hiển thị phòng luyện tập cho sinh viên theo 2 nhóm: Theo từng Chương và Bài Tổng hợp."""
+        while self.practice_layout.count():
+            item = self.practice_layout.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+
+        by_chapter = []
+        comprehensive = []
+        for s in self.sessions:
+            ch_ids = [x for x in (s.get("chapter_ids") or "").split(",") if x]
+            if len(ch_ids) == 1:
+                by_chapter.append(s)
+            else:
+                comprehensive.append(s)
+
+        for title_text, group in (
+            ("1. Bài luyện tập theo từng Chương", by_chapter),
+            ("2. Bài luyện tập Tổng hợp", comprehensive),
+        ):
+            section = QFrame()
+            section.setObjectName("practiceSection")
+            section.setStyleSheet("QFrame#practiceSection { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; }")
+            slay = QVBoxLayout(section)
+            slay.setContentsMargins(16, 14, 16, 14)
+            slay.setSpacing(10)
+
+            sec_hdr = QLabel(f"{title_text} ({len(group)})")
+            sec_hdr.setStyleSheet("font-size: 16px; font-weight: 700; color: #1e3c72; border: none;")
+            slay.addWidget(sec_hdr)
+
+            if not group:
+                empty = QLabel("Chưa có bài luyện tập nào trong mục này.")
+                empty.setStyleSheet("color: #64748b; font-size: 13px; padding: 6px 0;")
+                slay.addWidget(empty)
+            else:
+                for s in group:
+                    slay.addWidget(self._make_practice_item_card(s))
+
+            self.practice_layout.addWidget(section)
+        self.practice_layout.addStretch()
+
+    def _make_practice_item_card(self, session: dict) -> QFrame:
+        card = QFrame()
+        card.setObjectName("practiceCard")
+        card.setStyleSheet("QFrame#practiceCard { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; }")
+        row = QHBoxLayout(card)
+        row.setContentsMargins(14, 10, 14, 10)
+        row.setSpacing(12)
+
+        info = QVBoxLayout()
+        info.setSpacing(3)
+        lbl_name = QLabel(f"{session['session_name']} — {session['exam_title']}")
+        lbl_name.setTextFormat(Qt.TextFormat.PlainText)
+        lbl_name.setWordWrap(True)
+        lbl_name.setStyleSheet("font-size: 14px; font-weight: 700; color: #1f2937;")
+
+        scope = session.get("chapter_names") or "Toàn bộ môn học"
+        attempt = session.get("attempt")
+        progress = ATTEMPT_LABELS[attempt["status"]] if attempt else "Chưa làm"
+        status_txt = STATUS_LABELS.get(session["status"], session["status"])
+        lbl_meta = QLabel(
+            f"{session['course_name']}  •  Phạm vi: {scope}  •  "
+            f"{session['question_count']} câu  •  Không giới hạn thời gian  •  "
+            f"Trạng thái: {status_txt}  •  Bài của bạn: {progress}"
+        )
+        lbl_meta.setTextFormat(Qt.TextFormat.PlainText)
+        lbl_meta.setWordWrap(True)
+        lbl_meta.setStyleSheet("font-size: 12px; color: #64748b;")
+
+        info.addWidget(lbl_name)
+        info.addWidget(lbl_meta)
+        row.addLayout(info, 1)
+
+        text, action, eligible = self._session_action(session)
+        btn = TableActionButton(text)
+        btn.setEnabled(eligible and self.access_ok and self.worker is None)
+        btn.clicked.connect(lambda checked=False, sid=session["session_id"]: self._activate_session(sid))
+        self.practice_buttons.append((session, btn))
+        sec_style = (
+            "QPushButton { background: #eff6ff; color: #1e3c72; border: 1px solid #bfdbfe; "
+            "border-radius: 6px; padding: 8px 14px; font-weight: 600; }"
+            "QPushButton:hover { background: #dbeafe; }"
+        )
+        if session.get("has_history") or attempt:
+            btn_hist = TableActionButton("Lịch sử")
+            btn_hist.setStyleSheet(sec_style)
+            btn_hist.setEnabled(self.access_ok and self.worker is None)
+            btn_hist.clicked.connect(lambda checked=False, sid=session["session_id"]: self._view_history(sid))
+            self.history_buttons.append(btn_hist)
+            row.addWidget(btn_hist)
+        if attempt and attempt.get("status") == "submitted":
+            btn_rev = TableActionButton("Xem lại bài")
+            btn_rev.setStyleSheet(sec_style)
+            btn_rev.setEnabled(self.access_ok and self.worker is None)
+            btn_rev.clicked.connect(
+                lambda checked=False, aid=attempt["attempt_id"]: self._request("review", (aid,))
+            )
+            row.addWidget(btn_rev)
+        row.addWidget(btn)
+        return card
 
     def _activate_session(self, session_id):
         """Kiểm tra lại trạng thái trước khi gửi; server vẫn quyết định quyền cuối cùng."""
@@ -349,7 +623,7 @@ class RoomLobby(QWidget):
             button.setEnabled(self.access_ok and not busy)
         for button in self.monitor_buttons:
             button.setEnabled(not self.student_mode and self.can_manage and self.access_ok and not busy)
-        for session, button in self.row_buttons:
+        for session, button in self.row_buttons + self.practice_buttons:
             text, action, eligible = self._session_action(session)
             if self.student_mode:
                 button.setText(text)

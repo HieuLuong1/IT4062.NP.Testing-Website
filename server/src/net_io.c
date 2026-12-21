@@ -75,11 +75,14 @@ int flushOut(ClientSession *client){
 int queueLine(ClientSession *client, const char *line){
     if(!client || client->fd < 0 || !line) return -1;
     int len = (int)strlen(line);
+    /* Bo xuong dong du neu handler da ghi san '\n' o cuoi resp */
     while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) len--;
     if (len == 0) return 0; // Không gửi dòng trống
     if (client->out_len + len + 1 > BUFFER_SIZE) return -1; // Tràn kho gửi
-    memcpy(client->out_buf + client->out_len, line, (size_t)len);
-    client->out_len += len;
+    if (len > 0) {
+        memcpy(client->out_buf + client->out_len, line, (size_t)len);
+        client->out_len += len;
+    }
     client->out_buf[client->out_len++] = '\n';
     return flushOut(client);
 }

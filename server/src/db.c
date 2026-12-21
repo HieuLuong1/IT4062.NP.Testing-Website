@@ -110,6 +110,54 @@ rollback:
 }
 
 /**
+ * @brief Nâng cấp bảng exams cũ (nếu chưa có cột mode / cấu hình đề thi) sang cấu trúc mới.
+ *        Giữ nguyên toàn bộ đề thi và khóa ngoại từ bảng sessions đã có.
+ */
+static int db_migrate_exams_table(sqlite3 *db) {
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(db, "SELECT 1 FROM pragma_table_info('exams') WHERE name='mode';", -1, &stmt, NULL) != SQLITE_OK) {
+        return -1;
+    }
+    int rc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    if (rc == SQLITE_ROW) return 0; /* Bảng exams đã là phiên bản mới */
+    if (rc != SQLITE_DONE) return -1;
+
+    /* Tạm tắt kiểm tra khóa ngoại trong lúc đổi tên bảng để bảng sessions không bị chặn */
+    if (sqlite3_exec(db, "PRAGMA foreign_keys = OFF;", NULL, NULL, NULL) != SQLITE_OK) return -1;
+    const char *sql =
+        "BEGIN IMMEDIATE;"
+        "CREATE TABLE exams_v2 ("
+        "exam_id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "course_id INTEGER NOT NULL,"
+        "created_by INTEGER NOT NULL,"
+        "title TEXT NOT NULL,"
+        "duration_minute INTEGER NOT NULL CHECK(duration_minute >= 0),"
+        "question_count INTEGER NOT NULL DEFAULT 0,"
+        "status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft', 'published', 'archived')),"
+        "mode TEXT NOT NULL DEFAULT 'official' CHECK(mode IN ('official', 'practice')),"
+        "chapter_ids TEXT NOT NULL DEFAULT '',"
+        "easy_count INTEGER NOT NULL DEFAULT 0 CHECK(easy_count >= 0),"
+        "medium_count INTEGER NOT NULL DEFAULT 0 CHECK(medium_count >= 0),"
+        "hard_count INTEGER NOT NULL DEFAULT 0 CHECK(hard_count >= 0),"
+        "very_hard_count INTEGER NOT NULL DEFAULT 0 CHECK(very_hard_count >= 0),"
+        "balance_chapters INTEGER NOT NULL DEFAULT 0 CHECK(balance_chapters IN (0, 1)),"
+        "FOREIGN KEY (course_id) REFERENCES courses(course_id) ON DELETE RESTRICT,"
+        "FOREIGN KEY (created_by) REFERENCES teachers(teacher_id) ON DELETE RESTRICT);"
+        "INSERT INTO exams_v2 (exam_id, course_id, created_by, title, duration_minute, question_count, status) "
+        "SELECT exam_id, course_id, created_by, title, duration_minute, question_count, status FROM exams;"
+        "DROP TABLE exams;"
+        "ALTER TABLE exams_v2 RENAME TO exams;"
+        "COMMIT;";
+    rc = sqlite3_exec(db, sql, NULL, NULL, NULL);
+    if (rc != SQLITE_OK) {
+        sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
+    }
+    sqlite3_exec(db, "PRAGMA foreign_keys = ON;", NULL, NULL, NULL);
+    return (rc == SQLITE_OK) ? 0 : -1;
+}
+
+/**
  * @brief Khởi tạo kết nối SQLite3 và nạp schema nếu là lần chạy đầu tiên.
  *
  * @param db_path Đường dẫn tới file CSDL SQLite (ví dụ: "data/soictest.db").
@@ -171,9 +219,9 @@ int db_init(const char *db_path) {
         return -1;
     }
 
-    /* Đồng bộ bảng đáp án cũ trước khi nhận kết nối của sinh viên. */
-    if (exam_answers_migrate(g_db) < 0) {
-        fprintf(stderr, "[DB Error] Không thể cập nhật bảng answers: %s\n", sqlite3_errmsg(g_db));
+    /* Đồng bộ bảng đáp án cũ và bảng đề thi cũ trước khi nhận kết nối. */
+    if (exam_answers_migrate(g_db) < 0 || db_migrate_exams_table(g_db) < 0) {
+        fprintf(stderr, "[DB Error] Không thể cập nhật schema SQLite: %s\n", sqlite3_errmsg(g_db));
         sqlite3_close(g_db);
         g_db = NULL;
         return -1;
