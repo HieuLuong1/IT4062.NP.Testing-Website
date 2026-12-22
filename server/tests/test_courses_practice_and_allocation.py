@@ -263,18 +263,51 @@ class CoursesPracticeAllocationTests(MainServerTestCase):
         review = self.client.get_attempt_review(attempt["attempt_id"])
         self.assertTrue(review["success"], review)
         rev_data = review["review"]
-        self.assertEqual(len(rev_data["questions"]), 2)
-        for q in rev_data["questions"]:
+        self.assertEqual(rev_data["has_snapshot"], 1)
+        self.assertEqual(len(rev_data["review"]), 2)
+        for q in rev_data["review"]:
             self.assertIn("is_correct", q)
             self.assertIn("content", q)
             if q["question_type"] == "short_answer":
-                self.assertTrue(bool(q["accepted_answers"]))
+                self.assertTrue(bool(q["correct_texts"]))
             else:
                 self.assertTrue(any(opt["is_correct"] for opt in q["options"]))
 
-        # 3. Giảng viên chủ động đóng ca luyện tập đang chạy
+        # Xác nhận bản chụp trong practice_reviews không đổi kể cả khi sửa câu hỏi trong ngân hàng
+        orig_contents = [q["content"] for q in rev_data["review"]]
+        with sqlite3.connect(self.work / "data" / "soictest.db") as conn:
+            conn.execute("UPDATE questions SET content='Nội dung đã bị GV chỉnh sửa sau khi nộp'")
+            conn.commit()
+        review_after_edit = self.client.get_attempt_review(attempt["attempt_id"])
+        self.assertTrue(review_after_edit["success"], review_after_edit)
+        self.assertEqual([q["content"] for q in review_after_edit["review"]["review"]], orig_contents)
+
+        # Kiểm tra kết quả GET_ATTEMPT_RESULT cũng đọc từ bản chụp và có room_type='practice'
+        res_snap = self.client.get_attempt_result(attempt["attempt_id"])
+        self.assertTrue(res_snap["success"], res_snap)
+        self.assertEqual(res_snap["result"]["room_type"], "practice")
+        self.assertEqual([q["content"] for q in res_snap["result"]["review"]], orig_contents)
+
+        # Lượt cũ không có bản chụp trong practice_reviews: chỉ trả điểm, review=None, has_snapshot=0
+        with sqlite3.connect(self.work / "data" / "soictest.db") as conn:
+            conn.execute("DELETE FROM practice_reviews WHERE attempt_id=?", (attempt["attempt_id"],))
+            conn.commit()
+        rev_missing = self.client.get_attempt_review(attempt["attempt_id"])
+        self.assertTrue(rev_missing["success"], rev_missing)
+        self.assertEqual(rev_missing["review"]["has_snapshot"], 0)
+        self.assertIsNone(rev_missing["review"]["review"])
+        res_missing = self.client.get_attempt_result(attempt["attempt_id"])
+        self.assertTrue(res_missing["success"], res_missing)
+        self.assertEqual(res_missing["result"]["room_type"], "practice")
+        self.assertIsNone(res_missing["result"]["review"])
+
+        # 3. Giảng viên theo dõi kíp luyện tập thấy room_type='practice', unlimited_time=1; sau đó chủ động đóng ca
         self.assertTrue(self.client.logout()["success"])
         self._login("gv.huong@hust.edu.vn")
+        prog = self.client.get_session_progress(sid_run)
+        self.assertTrue(prog["success"], prog)
+        self.assertEqual(prog["progress"]["room_type"], "practice")
+        self.assertEqual(prog["progress"]["unlimited_time"], 1)
         closed = self.client.update_session_status(sid_run, "completed")
         self.assertTrue(closed["success"], closed)
         self.assertEqual(closed["status"], "completed")
