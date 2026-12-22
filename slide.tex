@@ -1,0 +1,385 @@
+% !TEX program = xelatex
+\documentclass[aspectratio=169, 11pt]{beamer}
+
+% ===================================================
+% 1. CẤU HÌNH FONT & TIẾNG VIỆT
+% ===================================================
+\usepackage{fontspec}
+\usepackage[vietnamese]{babel}
+
+% ===================================================
+% 2. GIAO DIỆN & MÀU SẮC SLIDE (Chuẩn HUST)
+% ===================================================
+\usetheme{Madrid}
+\usecolortheme{default}
+
+\definecolor{HustRed}{RGB}{170, 29, 43}
+\definecolor{DarkGray}{RGB}{45, 45, 45}
+\definecolor{SoftBlue}{RGB}{29, 78, 137}
+\definecolor{ActiveGold}{RGB}{245, 158, 11}
+\definecolor{DoneGreen}{RGB}{22, 163, 74}
+
+\setbeamercolor{structure}{fg=HustRed}
+\setbeamercolor{palette primary}{bg=HustRed, fg=white}
+\setbeamercolor{palette secondary}{bg=HustRed!85!black, fg=white}
+\setbeamercolor{palette tertiary}{bg=HustRed!70!black, fg=white}
+\setbeamercolor{frametitle}{bg=HustRed, fg=white}
+\setbeamercolor{normal text}{fg=DarkGray}
+
+\setbeamertemplate{navigation symbols}{}
+
+% ===================================================
+% 3. CÁC GÓI HỖ TRỢ NỘI DUNG
+% ===================================================
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath, amssymb}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage{array}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, calc}
+
+\lstset{
+    basicstyle=\ttfamily\scriptsize,
+    backgroundcolor=\color{gray!10},
+    frame=single,
+    rulecolor=\color{gray!40},
+    breaklines=true,
+    keywordstyle=\color{blue}\bfseries,
+    commentstyle=\color{green!50!black}\itshape,
+    stringstyle=\color{red!70!black},
+    showstringspaces=false
+}
+
+% ===================================================
+% 4. THÔNG TIN TRANG BÌA SLIDE
+% ===================================================
+\title[SOICTest]{SOICTest}
+\subtitle{Ứng dụng thi trắc nghiệm trực tuyến}
+\author[Nhóm 5]{%
+    Nhóm 5 -- Mã lớp: 171154 -- Học phần: IT4062 (Thực hành lập trình mạng) \\[6pt]
+    \small\textit{Trường Công nghệ Thông tin \& Truyền thông}
+}
+\institute[ĐHBK Hà Nội]{Đại học Bách Khoa Hà Nội}
+\date{\today}
+
+\begin{document}
+
+% --- Slide 1: Trang bìa ---
+\begin{frame}
+    \titlepage
+\end{frame}
+
+% --- Slide 2: Thông tin thành viên ---
+\section{Thông tin thành viên}
+\begin{frame}{Thông tin thành viên}
+    \centering
+    \small
+    \renewcommand{\arraystretch}{1.25}
+    \begin{tabular}{|>{\raggedright\arraybackslash}p{3.2cm}|c|>{\raggedright\arraybackslash}p{8.8cm}|}
+        \hline
+        \textbf{Họ và tên} & \textbf{MSSV} & \textbf{Nhiệm vụ chính} \\ \hline
+        Lương Quý Hiếu & 20235711 & Ghi log trong hệ thống, nộp bài và chấm điểm, lưu trữ thông tin bài thi + đồ thị, xử lí truyền dòng, cài đặt cơ chế vào/ra socket trên server, xem kết quả thi của các phòng thi, giao diện đồ họa, Hiển thị ảnh trong câu hỏi \\ \hline
+        Trần Minh Hiển & 20235706 & - \\ \hline
+        Nguyễn Xuân Hưng & 20235742 & - \\ \hline
+    \end{tabular}
+\end{frame}
+
+
+% --- Slide 3: Tổng quan nội dung ---
+\begin{frame}{Nội dung trình bày}
+    \tableofcontents
+\end{frame}
+
+% ===================================================
+\section{Mô tả bài toán}
+% ===================================================
+
+% --- Slide 4: Mô tả bài toán ---
+\begin{frame}{Mô tả bài toán}
+    \begin{columns}[c]
+        \column{0.48\textwidth}
+        \begin{itemize}
+            \item Xây dựng ứng dụng \textbf{thi trắc nghiệm trực tuyến} theo mô hình \textbf{client--server} cho lớp học trong mạng \textbf{LAN}.
+            \item Máy chủ quản lý tài khoản, phòng thi, đề thi, nộp bài và chấm điểm tập trung; ứng dụng desktop kết nối qua socket để thí sinh làm bài.
+        \end{itemize}
+        \column{0.50\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{Hinhve/OIP_fixed.png}
+    \end{columns}
+\end{frame}
+
+% --- Slide 5: Mô tả nghiệp vụ ---
+\begin{frame}{Mô tả nghiệp vụ}
+    \centering
+    \resizebox{!}{0.84\textheight}{%
+    \begin{tikzpicture}[
+        >=Stealth,
+        font=\scriptsize,
+        actor/.style={align=center, inner sep=1pt},
+        uc/.style={ellipse, draw=DarkGray, fill=gray!10, minimum height=0.46cm, inner xsep=8pt, inner ysep=2pt, align=center},
+        assoc/.style={->, draw=DarkGray, thin},
+        gen/.style={-{Triangle[open, length=5pt, width=5pt]}, draw=DarkGray, thin}
+    ]
+        % Actors bên trái
+        \node[actor] (admin)   at (-6.6,  0.95) {\tikz[scale=0.35]{\draw (0,0.9) circle (0.25); \draw (0,0.65)--(0,0.05); \draw (-0.4,0.45)--(0.4,0.45); \draw (0,0.05)--(-0.3,-0.5); \draw (0,0.05)--(0.3,-0.5);}\\[-1pt]Admin};
+        \node[actor] (guest)   at (-6.6, -0.35) {\textit{«abstract»}\\[-1pt]\tikz[scale=0.35]{\draw (0,0.9) circle (0.25); \draw (0,0.65)--(0,0.05); \draw (-0.4,0.45)--(0.4,0.45); \draw (0,0.05)--(-0.3,-0.5); \draw (0,0.05)--(0.3,-0.5);}\\[-1pt]\textit{Khách}};
+        \node[actor] (student) at (-6.6, -2.10) {\tikz[scale=0.35]{\draw (0,0.9) circle (0.25); \draw (0,0.65)--(0,0.05); \draw (-0.4,0.45)--(0.4,0.45); \draw (0,0.05)--(-0.3,-0.5); \draw (0,0.05)--(0.3,-0.5);}\\[-1pt]Sinh viên};
+        \node[actor] (teacher) at (-6.6, -3.85) {\tikz[scale=0.35]{\draw (0,0.9) circle (0.25); \draw (0,0.65)--(0,0.05); \draw (-0.4,0.45)--(0.4,0.45); \draw (0,0.05)--(-0.3,-0.5); \draw (0,0.05)--(0.3,-0.5);}\\[-1pt]Giáo viên};
+
+        % Use cases bên trong (đã bỏ Danh sách sinh viên, dồn đều lại)
+        \node[uc] (log)    at (0.0,  0.95) {Theo dõi log};
+        \node[uc] (acc)    at (0.0,  0.34) {CRUD tài khoản};
+        \node[uc] (login)  at (0.0, -0.27) {Đăng nhập};
+        \node[uc] (score)  at (0.0, -0.88) {Xem điểm cá nhân};
+        \node[uc] (prac)   at (0.0, -1.49) {Luyện tập};
+        \node[uc] (room)   at (0.0, -2.10) {Tham gia phòng thi};
+        \node[uc] (doexam) at (0.0, -2.71) {Làm bài};
+        \node[uc] (stat)   at (0.0, -3.32) {Thống kê bài làm};
+        \node[uc] (croom)  at (0.0, -3.93) {CRUD phòng thi};
+        \node[uc] (cpaper) at (0.0, -4.54) {CRUD đề / câu hỏi};
+
+        % Khung hệ thống rộng rãi
+        \draw[draw=DarkGray, thick] (-4.1, -5.05) rectangle (4.1, 1.95);
+        \node[anchor=north, font=\scriptsize\bfseries] at (0.0, 1.85) {Hệ thống SOICTest};
+
+        % Generalization: 3 nhánh tách rời, đổ về đúng 1 mũi tên rỗng vào đáy Khách
+        \draw[draw=DarkGray, thin] (admin.west) -- ++(-0.65,0) |- (-6.6, -1.30);
+        \draw[draw=DarkGray, thin] (student.north) -- (-6.6, -1.30);
+        \draw[draw=DarkGray, thin] (teacher.west) -- ++(-0.65,0) |- (-6.6, -1.30);
+        \draw[gen] (-6.6, -1.30) -- (guest.south);
+
+        % Associations
+        \draw[assoc] (admin.east)   -- (log.west);
+        \draw[assoc] (admin.east)   -- (acc.west);
+        \draw[assoc] (guest.east)   -- (login.west);
+
+        \draw[assoc] (student.east) -- (score.west);
+        \draw[assoc] (student.east) -- (prac.west);
+        \draw[assoc] (student.east) -- (room.west);
+        \draw[assoc] (student.east) -- (doexam.west);
+
+        \draw[assoc] (teacher.east) -- (stat.west);
+        \draw[assoc] (teacher.east) -- (croom.west);
+        \draw[assoc] (teacher.east) -- (cpaper.west);
+    \end{tikzpicture}%
+    }
+\end{frame}
+
+% --- Slide: Sơ đồ ERD ---
+\begin{frame}{Sơ đồ ERD}
+    \centering
+    \includegraphics[width=\textwidth, height=0.80\textheight, keepaspectratio]{Hinhve/erdplus.png}
+\end{frame}
+
+% ===================================================
+\section{Kiến trúc mạng \& Thiết kế giao thức}
+% ===================================================
+
+% --- Slide 6: Kiến trúc Client - Server ---
+\begin{frame}{Kiến trúc hệ thống Client -- Server}
+    \begin{columns}[c]
+        \begin{column}{0.44\textwidth}
+            \small
+            \textbf{Mô hình truyền thông:}
+            \begin{itemize}
+                \item Sử dụng \textbf{TCP Socket} cho kết nối hai chiều ổn định giữa Client và Server.
+                \item Xử lý gửi/nhận đủ dữ liệu (\texttt{sendAll}, \texttt{recv}) và tự dọn kết nối khi client không nhận hoặc ngắt kết nối đột ngột.
+                \item \textbf{Server trung tâm:} Lắng nghe kết nối, điều phối phòng thi, chấm điểm và lưu trữ CSDL/file.
+                \item \textbf{Nhiều Client đồng thời:} Giao tiếp với Server qua giao thức tự định nghĩa.
+            \end{itemize}
+        \end{column}
+        \begin{column}{0.56\textwidth}
+            \centering
+            \begin{tikzpicture}[
+                node distance=0.8cm and 1.2cm,
+                box/.style={draw, rounded corners=3pt, align=center, font=\scriptsize, inner sep=6pt, thick},
+                arr/.style={<->, >=Stealth, thick, draw=HustRed}
+            ]
+                \node[box, fill=HustRed!12, draw=HustRed, minimum width=2.8cm, minimum height=1.2cm] (srv) {\textbf{SOICTest Server}\\(TCP Socket)\\Quản lý phòng \& Chấm};
+                \node[box, fill=gray!10, draw=DarkGray, below=0.9cm of srv, minimum width=2.6cm] (db) {\textbf{Lưu trữ dữ liệu}\\Câu hỏi / Tài khoản / Điểm};
+
+                \node[box, fill=blue!10, draw=SoftBlue, left=1.4cm of srv, yshift=0.9cm] (c1) {Client 1\\(Sinh viên)};
+                \node[box, fill=blue!10, draw=SoftBlue, left=1.4cm of srv] (c2) {Client 2\\(Sinh viên)};
+                \node[box, fill=orange!12, draw=ActiveGold!90!black, left=1.4cm of srv, yshift=-0.9cm] (c3) {Client GV\\(Quản lý)};
+
+                \draw[arr] (c1.east) -- node[above, sloped, font=\tiny, text=DarkGray] {TCP} (srv.west);
+                \draw[arr] (c2.east) -- node[above, font=\tiny, text=DarkGray] {TCP} (srv.west);
+                \draw[arr] (c3.east) -- node[below, sloped, font=\tiny, text=DarkGray] {TCP} (srv.west);
+                \draw[->, >=Stealth, thick, draw=DarkGray] (srv) -- (db);
+            \end{tikzpicture}
+            \par\smallskip
+            {\scriptsize\textit{Sơ đồ kiến trúc mạng Client -- Server của SOICTest}}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+\begin{frame}{Thiết kế giao thức tầng ứng dụng}
+    \begin{block}{Cấu trúc thông điệp}
+        Dùng khung bản tin dạng văn bản phân tách bằng dấu \texttt{|}, kết thúc bằng \texttt{\textbackslash n} (xử lý tách/dính gói TCP Stream). Dữ liệu ảnh dùng truyền nhị phân kèm kích thước (\texttt{OK|IMAGE|<size>} + raw bytes).
+    \end{block}
+    \vspace{0.1cm}
+    \centering
+    \footnotesize
+    \renewcommand{\arraystretch}{1.15}
+    \begin{tabular}{|>{\raggedright\arraybackslash}p{2.0cm}|>{\raggedright\arraybackslash}p{4.3cm}|>{\raggedright\arraybackslash}p{5.6cm}|}
+        \hline
+        \textbf{Nhóm lệnh} & \textbf{Ví dụ Command thực tế} & \textbf{Ý nghĩa / Dữ liệu trao đổi} \\ \hline
+        Xác thực & \texttt{LOGIN}, \texttt{REGISTER}, \texttt{LOGOUT} & Email, mật khẩu băm SHA-256, phiên làm việc \\ \hline
+        Phòng thi & \texttt{CREATE\_ROOM}, \texttt{LIST\_ROOMS}, \texttt{JOIN\_ROOM} & Mã phòng, loại phòng, chi tiết ca thi \\ \hline
+        Làm bài & \texttt{START\_ATTEMPT}, \texttt{SAVE\_ANSWER}, \texttt{GET\_IMAGE} & Đề thi, lưu đáp án JSON, tải ảnh câu hỏi \\ \hline
+        Kết thúc & \texttt{SUBMIT\_EXAM}, \texttt{GET\_ATTEMPT\_RESULT} & Nộp bài, chấm điểm tự động, xem kết quả \\ \hline
+    \end{tabular}
+\end{frame}
+
+% --- Slide 8: Mã phản hồi & Xử lý đồng thời ---
+\begin{frame}{Quy ước phản hồi \& Mô hình xử lý đồng thời}
+    \begin{columns}[t]
+        \begin{column}{0.48\textwidth}
+            \begin{block}{Định dạng phản hồi (Protocol)}
+                \small
+                \begin{itemize}
+                    \item Thành công: \texttt{OK|<COMMAND>|<data>} \\ (ví dụ: \texttt{PONG|Server Is OK}, \texttt{OK|LOGGED\_OUT|...}).
+                    \item Thất bại: \texttt{ERR|<CODE>|<message>}
+                    \item \texttt{ERR|INVALID\_PARAMS}: Sai cú pháp lệnh.
+                    \item \texttt{ERR|UNAUTHORISED}: Chưa đăng nhập.
+                    \item \texttt{ERR|WRONG\_CREDENTIALS}: Sai tài khoản/mật khẩu.
+                    \item \texttt{ERR|SESSION\_NOT\_RUNNING}: Ca thi chưa mở.
+                \end{itemize}
+            \end{block}
+        \end{column}
+        \begin{column}{0.48\textwidth}
+            \begin{block}{Cơ chế đa kết nối ở Server}
+                \small
+                \begin{itemize}
+                    \item \textbf{I/O Multiplexing (\texttt{poll})} xử lý đồng thời hàng trăm kết nối TCP trên một event loop.
+                    \item \textbf{SQLite3 (\texttt{WAL} mode)} giúp tăng tốc ghi đồng thời khi nhiều thí sinh cùng bắt đầu/nộp bài.
+                    \item Chế độ \textbf{binaryMode} riêng trên mỗi phiên để truyền tải file ảnh không làm nghẽn lệnh văn bản.
+                \end{itemize}
+            \end{block}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+% --- Slide 9: Luồng hoạt động một phiên thi ---
+\begin{frame}{Luồng hoạt động của một phiên thi trực tuyến}
+    \centering
+    \begin{tikzpicture}[
+        node distance=0.45cm and 0.50cm,
+        stepbox/.style={draw=HustRed, rounded corners=3pt, fill=HustRed!8, align=center, font=\scriptsize, minimum width=2.4cm, minimum height=0.95cm, thick},
+        arr/.style={-{Stealth[length=4.5pt]}, thick, draw=HustRed}
+    ]
+        \node[stepbox] (s1) {\textbf{1. Kết nối}\\Mở TCP Socket\\(\texttt{LOGIN})};
+        \node[stepbox, right=of s1] (s2) {\textbf{2. Vào phòng}\\Chọn / vào phòng\\(\texttt{JOIN\_ROOM})};
+        \node[stepbox, right=of s2] (s3) {\textbf{3. Nhận đề}\\Tạo lượt thi\\(\texttt{START\_ATTEMPT})};
+        \node[stepbox, right=of s3] (s4) {\textbf{4. Làm bài}\\Lưu đáp án JSON\\(\texttt{SAVE\_ANSWER})};
+        \node[stepbox, right=of s4, fill=DoneGreen!12, draw=DoneGreen] (s5) {\textbf{5. Nộp \& Điểm}\\Tự động chấm\\(\texttt{SUBMIT\_EXAM})};
+
+        \draw[arr] (s1) -- (s2);
+        \draw[arr] (s2) -- (s3);
+        \draw[arr] (s3) -- (s4);
+        \draw[arr] (s4) -- (s5);
+    \end{tikzpicture}
+    \vspace{0.35cm}
+    \begin{block}{Điểm nổi bật về đồng bộ mạng}
+        \begin{itemize}
+            \item \textbf{Chống gian lận thời gian:} Server quản lý mốc \texttt{start\_time}/\texttt{end\_time} và trạng thái ca thi (\texttt{running}/\texttt{completed}).
+            \item \textbf{Ghi log \& giám sát:} Lưu vết từng sự kiện vào \texttt{server.log} và hỗ trợ giáo viên theo dõi tiến độ (\texttt{GET\_SESSION\_PROGRESS}).
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+% --- Slide 10: Công nghệ & Cấu trúc mã nguồn ---
+\begin{frame}{Công nghệ sử dụng \& Cấu trúc dự án}
+    \begin{columns}[t]
+        \begin{column}{0.50\textwidth}
+            \begin{block}{Môi trường \& Công cụ}
+                \begin{itemize}
+                    \item \textbf{Server:} C (biên dịch bằng \texttt{gcc} / \texttt{Makefile}).
+                    \item \textbf{Client:} Python.
+                    \item \textbf{Thư viện mạng:} POSIX Sockets (\texttt{sys/socket.h}, \texttt{arpa/inet.h}).
+                    \item \textbf{Xử lý đồng thời:} I/O Multiplexing (\texttt{poll}).
+                    \item \textbf{CSDL \& Bảo mật:} SQLite3 (\texttt{WAL} mode), SHA-256 (băm phía client).
+                    \item \textbf{Hệ điều hành:} Linux (Ubuntu / WSL2).
+                \end{itemize}
+            \end{block}
+        \end{column}
+        \begin{column}{0.46\textwidth}
+            \begin{block}{Cấu trúc thư mục thực tế}
+                \scriptsize
+                \texttt{IT4062.NP.Testing-Website/}\\
+                \texttt{├── server/}\\
+                \texttt{│\ \ ├── src/ \quad \# Mã nguồn C (auth, exam...)}\\
+                \texttt{│\ \ ├── bin/ \quad \# File thực thi server}\\
+                \texttt{│\ \ ├── data/ \ \ \# soictest.db, seed\_*.sql}\\
+                \texttt{│\ \ ├── server.log}\\
+                \texttt{│\ \ └── Makefile}\\
+                \texttt{└── client/}\\
+                \texttt{\ \ \ \ ├── ... \quad \ \# Giao diện Client}\\
+                \texttt{\ \ \ \ └── bench.py \# Script test tải 500 client}
+            \end{block}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+% ===================================================
+\section{Kiểm thử \& Kết quả đạt được}
+% ===================================================
+
+\begin{frame}{Kịch bản kiểm thử chức năng \& Mạng}
+    \centering
+    \footnotesize
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{|c|>{\raggedright\arraybackslash}p{4.1cm}|>{\raggedright\arraybackslash}p{5.6cm}|c|}
+        \hline
+        \textbf{Mã} & \textbf{Kịch bản kiểm thử} & \textbf{Kết quả mong đợi} & \textbf{Trạng thái} \\ \hline
+        TC01 & Đăng ký / Đăng nhập nhiều tài khoản & Xác thực đúng, từ chối trùng/sai mật khẩu & Đạt \\ \hline
+        TC02 & Tạo phòng thi \& vào phòng đồng thời & Nhiều Client tham gia cùng 1 phòng ổn định & Đạt \\ \hline
+        TC03 & Gửi/nhận thông điệp dài qua TCP & Không lỗi dính/cắt gói, đủ dữ liệu & Đạt \\ \hline
+        TC04 & Hết giờ thi / Nộp bài đồng loạt & Server tự thu bài, chấm điểm chính xác & Đạt \\ \hline
+        TC05 & Client mất kết nối đột ngột & Server phát hiện, giải phóng socket, không crash & Đạt \\ \hline
+    \end{tabular}
+\end{frame}
+
+
+
+% ===================================================
+\section{Kết luận \& Hướng phát triển}
+% ===================================================
+
+% --- Slide 13: Kết luận & Hướng phát triển ---
+\begin{frame}{Kết luận \& Hướng phát triển}
+    \begin{columns}[t]
+        \begin{column}{0.48\textwidth}
+            \begin{exampleblock}{Kết quả đạt được}
+                \begin{itemize}
+                    \item Thiết kế và cài đặt thành công \textbf{SOICTest} theo mô hình Client -- Server dùng TCP Socket.
+                    \item Xây dựng giao thức tầng ứng dụng rõ ràng, xử lý tốt đa kết nối và đồng bộ phòng thi.
+                    \item Hoàn thiện các luồng: xác thực, quản lý phòng, thi trực tuyến, chấm điểm và lưu lịch sử.
+                \end{itemize}
+            \end{exampleblock}
+        \end{column}
+        \begin{column}{0.48\textwidth}
+            \begin{block}{Hướng phát triển}
+                \begin{itemize}
+                    \item Mã hóa kênh truyền bằng \textbf{TLS/SSL (OpenSSL)} và băm mật khẩu mạnh hơn.
+                    \item Hỗ trợ \textbf{tự khôi phục phiên thi (reconnect)} khi thí sinh rớt mạng tạm thời.
+                    \item Bổ sung giao diện đồ họa (GUI/Web) và thống kê phổ điểm trực quan.
+                \end{itemize}
+            \end{block}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+% --- Slide 14: Cảm ơn ---
+\begin{frame}
+    \centering
+    \vspace{1.2cm}
+    {\Huge\bfseries\textcolor{HustRed}{Cảm ơn thầy cô và các bạn đã lắng nghe!}}
+    \vspace{0.6cm}
+    \par
+    {\Large Hỏi đáp \& Thảo luận (Q\&A)}
+\end{frame}
+
+\end{document}

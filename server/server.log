@@ -30186,3 +30186,4 @@
 [2026-12-21 09:09:58] [INFO] [req_id: NET] [fd: 505] [uid: 597] [event: CLIENT_DISCONNECT] DISCONNECT fd = 497 reason = Client stop connecting [result: OK]
 [2026-12-21 09:09:58] [INFO] [req_id: NET] [fd: 506] [uid: 598] [event: CLIENT_DISCONNECT] DISCONNECT fd = 498 reason = Client stop connecting [result: OK]
 [2026-12-21 09:09:58] [INFO] [req_id: NET] [fd: 507] [uid: 599] [event: CLIENT_DISCONNECT] DISCONNECT fd = 499 reason = Client stop connecting [result: OK]
+[2026-12-22 10:36:50] [INFO] [req_id: SYS] [fd: 7] [uid: -1] [event: SERVER_START] Server is running on port 9090 [result: OK]

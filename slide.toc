@@ -1,0 +1,6 @@
+\babel@toc {vietnamese}{}\relax 
+\beamer@sectionintoc {1}{Thông tin thành viên}{2}{0}{1}
+\beamer@sectionintoc {2}{Mô tả bài toán}{4}{0}{2}
+\beamer@sectionintoc {3}{Kiến trúc mạng \& Thiết kế giao thức}{7}{0}{3}
+\beamer@sectionintoc {4}{Kiểm thử \& Kết quả đạt được}{12}{0}{4}
+\beamer@sectionintoc {5}{Kết luận \& Hướng phát triển}{13}{0}{5}
