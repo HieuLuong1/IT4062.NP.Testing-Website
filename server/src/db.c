@@ -110,21 +110,29 @@ rollback:
 }
 
 /**
- * @brief Nâng cấp bảng exams cũ (nếu chưa có cột mode / cấu hình đề thi) sang cấu trúc mới.
- *        Giữ nguyên toàn bộ đề thi và khóa ngoại từ bảng sessions đã có.
+ * @brief Tự động nâng cấp bảng exams cũ sang cấu trúc mới khi server khởi động (chạy an toàn nhiều lần).
+ *        Ngữ cảnh thiết kế: đề luyện tập mới cần duration_minute = 0 và thêm các cột cấu hình
+ *        (mode, chapter_ids, độ khó, chia đều chương). Do SQLite KHÔNG hỗ trợ ALTER TABLE để sửa
+ *        ràng buộc CHECK(duration_minute > 0) thành >= 0, ta bắt buộc dùng mẫu chuẩn:
+ *        tạo bảng tạm exams_v2 -> chép dữ liệu cũ -> xóa bảng cũ -> đổi tên lại trong 1 Transaction.
+ * @param db  Kết nối SQLite đang mở.
+ * @return int 0 nếu bảng đã mới hoặc nâng cấp thành công, -1 nếu lỗi.
  */
 static int db_migrate_exams_table(sqlite3 *db) {
+    /* Bước 1: Dùng pragma_table_info('exams') kiểm tra xem cột 'mode' đã tồn tại chưa */
     sqlite3_stmt *stmt = NULL;
-    if (sqlite3_prepare_v2(db, "SELECT 1 FROM pragma_table_info('exams') WHERE name='mode';", -1, &stmt, NULL) != SQLITE_OK) {
+    if (sqlite3_prepare_v2(db, "SELECT 1 FROM pragma_table_info('exams') WHERE name='mode';", -1, &stmt, NULL) != SQLITE_OK)
         return -1;
-    }
     int rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
-    if (rc == SQLITE_ROW) return 0; /* Bảng exams đã là phiên bản mới */
+    if (rc == SQLITE_ROW) return 0; /* Đã nâng cấp trước đó -> bỏ qua */
     if (rc != SQLITE_DONE) return -1;
 
-    /* Tạm tắt kiểm tra khóa ngoại trong lúc đổi tên bảng để bảng sessions không bị chặn */
+    /* Bước 2: Tạm tắt kiểm tra khóa ngoại để khi DROP/RENAME bảng exams
+     *         không bị bảng sessions (đang tham chiếu exam_id) chặn lỗi. */
     if (sqlite3_exec(db, "PRAGMA foreign_keys = OFF;", NULL, NULL, NULL) != SQLITE_OK) return -1;
+
+    /* Bước 3: Dựng lại bảng exams và chép toàn bộ đề thi cũ sang trong 1 Transaction */
     const char *sql =
         "BEGIN IMMEDIATE;"
         "CREATE TABLE exams_v2 ("
@@ -146,15 +154,13 @@ static int db_migrate_exams_table(sqlite3 *db) {
         "FOREIGN KEY (created_by) REFERENCES teachers(teacher_id) ON DELETE RESTRICT);"
         "INSERT INTO exams_v2 (exam_id, course_id, created_by, title, duration_minute, question_count, status) "
         "SELECT exam_id, course_id, created_by, title, duration_minute, question_count, status FROM exams;"
-        "DROP TABLE exams;"
-        "ALTER TABLE exams_v2 RENAME TO exams;"
-        "COMMIT;";
+        "DROP TABLE exams; ALTER TABLE exams_v2 RENAME TO exams; COMMIT;";
     rc = sqlite3_exec(db, sql, NULL, NULL, NULL);
-    if (rc != SQLITE_OK) {
-        sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
-    }
+    if (rc != SQLITE_OK) sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
+
+    /* Bước 4: Luôn bật lại kiểm tra khóa ngoại dù nâng cấp thành công hay thất bại */
     sqlite3_exec(db, "PRAGMA foreign_keys = ON;", NULL, NULL, NULL);
-    return (rc == SQLITE_OK) ? 0 : -1;
+    return rc == SQLITE_OK ? 0 : -1;
 }
 
 /**

@@ -62,7 +62,13 @@ static int attempt_error(char *reply, size_t capacity, const char *code) {
     return -1;
 }
 
-/** @brief Đếm số câu hỏi đã được gán vào lượt làm bài attempt_id. */
+/**
+ * @brief Đếm số câu hỏi đã được bốc vào một lượt làm bài cụ thể.
+ *        Dùng để biết sau mỗi bước bốc câu (độ khó / chia chương) còn thiếu bao nhiêu câu.
+ * @param db          Kết nối SQLite đang mở.
+ * @param attempt_id  ID lượt làm bài (dùng kiểu sqlite3_int64 khớp với ROWID của SQLite).
+ * @return int        Số lượng câu đã gán trong attempt_questions, hoặc -1 nếu lỗi DB.
+ */
 static int count_attempt_questions(sqlite3 *db, sqlite3_int64 attempt_id) {
     sqlite3_stmt *stmt = NULL;
     if (sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM attempt_questions WHERE attempt_id=?;", -1, &stmt, NULL) != SQLITE_OK) return -1;
@@ -72,90 +78,127 @@ static int count_attempt_questions(sqlite3 *db, sqlite3_int64 attempt_id) {
     return cnt;
 }
 
-/** @brief Bốc ngẫu nhiên tối đa limit câu hỏi chưa có trong lượt thi theo bộ lọc môn/chương/độ khó. */
+/**
+ * @brief Bốc ngẫu nhiên tối đa limit câu hỏi CHƯA CÓ trong lượt thi và ghi thẳng vào attempt_questions.
+ *        Ngữ cảnh thiết kế: gọi ORDER BY random() ngay lúc tạo lượt nên mỗi sinh viên / mỗi lượt
+ *        luyện tập nhận một bộ câu hỏi ngẫu nhiên riêng. Mệnh đề NOT IN đảm bảo không bốc trùng.
+ * @param db                 Kết nối SQLite.
+ * @param attempt_id         ID lượt làm bài cần thêm câu.
+ * @param course_id          ID môn học của đề thi.
+ * @param chapter_ids        Chuỗi danh sách chương cho phép dạng "1,2" (rỗng = cả môn).
+ * @param diff_filter        Mức độ khó cần lọc (rỗng = mọi mức).
+ * @param single_chapter_id  Nếu > 0 thì ép chỉ bốc trong đúng chương đó (dùng khi chia đều chương).
+ * @param limit              Số câu tối đa muốn bốc ở lần gọi này.
+ * @return int               0 nếu thành công, -1 nếu lỗi SQLite.
+ */
 static int insert_random_questions(sqlite3 *db, sqlite3_int64 attempt_id, int course_id,
                                    const char *chapter_ids, const char *diff_filter,
                                    int single_chapter_id, int limit) {
     if (limit <= 0) return 0;
     const char *ch_str = (chapter_ids && *chapter_ids) ? chapter_ids : "";
-    const char *diff_str = (diff_filter && *diff_filter) ? diff_filter : "";
+    const char *df_str = (diff_filter && *diff_filter) ? diff_filter : "";
+    /* Mẹo SQL:
+     *   - instr(','||?3||',', ','||ch.chapter_id||',') > 0: bọc dấu phẩy 2 đầu để ID '1' không khớp nhầm '12'.
+     *   - NOT IN (...): bỏ qua các câu đã bốc ở bước trước (tránh trùng câu trong 1 lượt).
+     *   - INSERT OR IGNORE: lớp bảo vệ phụ nếu có trùng khóa chính. */
     const char *sql =
         "INSERT OR IGNORE INTO attempt_questions(attempt_id, question_id) "
         "SELECT ?1, q.question_id FROM questions q JOIN chapters ch ON ch.chapter_id=q.chapter_id "
-        "WHERE ch.course_id=?2 "
-        "AND (?3='' OR instr(','||?3||',', ','||ch.chapter_id||',')>0) "
-        "AND (?4='' OR q.difficulty=?4) "
-        "AND (?5=0 OR ch.chapter_id=?5) "
-        "AND q.question_id NOT IN (SELECT question_id FROM attempt_questions WHERE attempt_id=?1) "
+        "WHERE ch.course_id=?2 AND (?3='' OR instr(','||?3||',', ','||ch.chapter_id||',')>0) "
+        "  AND (?4='' OR q.difficulty=?4) AND (?5=0 OR ch.chapter_id=?5) "
+        "  AND q.question_id NOT IN (SELECT question_id FROM attempt_questions WHERE attempt_id=?1) "
         "ORDER BY random() LIMIT ?6;";
     sqlite3_stmt *stmt = NULL;
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) return -1;
     sqlite3_bind_int64(stmt, 1, attempt_id);
     sqlite3_bind_int(stmt, 2, course_id);
     sqlite3_bind_text(stmt, 3, ch_str, -1, SQLITE_STATIC);
-    sqlite3_bind_text(stmt, 4, diff_str, -1, SQLITE_STATIC);
+    sqlite3_bind_text(stmt, 4, df_str, -1, SQLITE_STATIC);
     sqlite3_bind_int(stmt, 5, single_chapter_id);
     sqlite3_bind_int(stmt, 6, limit);
     int rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
-    return (rc == SQLITE_DONE) ? 0 : -1;
+    return rc == SQLITE_DONE ? 0 : -1;
 }
 
-/** @brief Bốc đủ question_count câu hỏi cho lượt thi theo cấu hình độ khó, phạm vi chương và chia đều chương. */
+/**
+ * @brief Chia đều số câu còn thiếu (remaining) cho các chương nằm trong phạm vi đề thi.
+ *        Ví dụ: remaining = 10, n_ch = 3 -> base = 3, extra = 1 -> chương đầu lấy 4 câu, 2 chương sau mỗi chương 3 câu.
+ * @param db           Kết nối SQLite.
+ * @param attempt_id   ID lượt làm bài.
+ * @param course_id    ID môn học.
+ * @param chapter_ids  Chuỗi ID chương được chọn (rỗng = tất cả chương của môn).
+ * @param remaining    Số câu còn thiếu sau khi bốc theo độ khó.
+ * @return int         0 nếu thành công, -1 nếu lỗi SQLite.
+ */
+static int pick_balanced_by_chapters(sqlite3 *db, sqlite3_int64 attempt_id, int course_id,
+                                     const char *chapter_ids, int remaining) {
+    if (remaining <= 0) return 0;
+
+    /* Bước 1: Lấy danh sách ID các chương hợp lệ thuộc phạm vi đề */
+    const char *ch_str = (chapter_ids && *chapter_ids) ? chapter_ids : "";
+    const char *ch_sql =
+        "SELECT chapter_id FROM chapters WHERE course_id=?1 "
+        "  AND (?2='' OR instr(','||?2||',', ','||chapter_id||',')>0) ORDER BY chapter_id;";
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(db, ch_sql, -1, &stmt, NULL) != SQLITE_OK) return -1;
+    sqlite3_bind_int(stmt, 1, course_id);
+    sqlite3_bind_text(stmt, 2, ch_str, -1, SQLITE_STATIC);
+    int ch_list[64], n_ch = 0; /* Mảng lưu tạm tối đa 64 ID chương */
+    while (sqlite3_step(stmt) == SQLITE_ROW && n_ch < 64) ch_list[n_ch++] = sqlite3_column_int(stmt, 0);
+    sqlite3_finalize(stmt);
+    if (n_ch == 0) return 0;
+
+    /* Bước 2: Chia đều định mức cho từng chương (phần dư extra phân cho các chương đầu) */
+    int base = remaining / n_ch, extra = remaining % n_ch;
+    for (int i = 0; i < n_ch; i++) {
+        int quota = base + (i < extra ? 1 : 0);
+        if (quota > 0 && insert_random_questions(db, attempt_id, course_id, chapter_ids, "", ch_list[i], quota) != 0)
+            return -1;
+    }
+    return 0;
+}
+
+/**
+ * @brief Điều phối bốc đủ q_count câu hỏi cho một lượt làm bài theo 3 bước (ưu tiên giảm dần):
+ *        - Bước 1: Bốc đúng chỉ tiêu từng mức độ khó (nếu GV có cấu hình trong CREATE_EXAM).
+ *        - Bước 2: Nếu còn thiếu và bật chia đều chương -> chia đều cho các chương.
+ *        - Bước 3: Nếu vẫn thiếu (vd 1 chương ít câu hơn định mức) -> bốc bù ngẫu nhiên trong phạm vi.
+ *        Được gọi bên trong Transaction của exam_session_start(): nếu trả -1, caller sẽ ROLLBACK.
+ * @param db                Kết nối SQLite.
+ * @param attempt_id        ID lượt làm bài vừa tạo.
+ * @param course_id         ID môn học của đề.
+ * @param chapter_ids       Phạm vi chương dạng "1,2" (rỗng = cả môn).
+ * @param q_count           Tổng số câu bắt buộc của đề.
+ * @param easy..very_hard   Số câu tối thiểu theo 4 mức độ khó (0 = không ép).
+ * @param balance_chapters  1 nếu bật chia đều theo chương, 0 nếu không.
+ * @return int              0 nếu bốc đủ đúng q_count câu; -1 nếu thiếu câu hoặc lỗi DB.
+ */
 static int pick_questions_for_attempt(sqlite3 *db, sqlite3_int64 attempt_id, int course_id,
-                                      const char *chapter_ids, int q_count,
-                                      int easy, int medium, int hard, int very_hard,
-                                      int balance_chapters) {
-    /* Bước 1: Bốc các câu theo chỉ tiêu từng mức độ khó (nếu GV có cấu hình) */
+                                      const char *chapter_ids, int q_count, int easy, int medium,
+                                      int hard, int very_hard, int balance_chapters) {
+    /* Bước 1: Ưu tiên chỉ tiêu 4 mức độ khó */
     const char *diffs[4] = {"easy", "medium", "hard", "very_hard"};
     int reqs[4] = {easy, medium, hard, very_hard};
-    for (int i = 0; i < 4; i++) {
-        if (reqs[i] > 0) {
-            if (insert_random_questions(db, attempt_id, course_id, chapter_ids, diffs[i], 0, reqs[i]) != 0) return -1;
-        }
-    }
+    for (int i = 0; i < 4; i++)
+        if (reqs[i] > 0 && insert_random_questions(db, attempt_id, course_id, chapter_ids, diffs[i], 0, reqs[i]) != 0)
+            return -1;
 
     int picked = count_attempt_questions(db, attempt_id);
     if (picked < 0) return -1;
-    int rem = q_count - picked;
+    int rem = q_count - picked; /* Số câu còn thiếu */
 
-    /* Bước 2: Nếu còn thiếu và bật chia đều theo chương -> lấy danh sách chương hợp lệ rồi chia đều */
+    /* Bước 2: Chia đều theo chương nếu GV bật cờ balance_chapters == 1 */
     if (rem > 0 && balance_chapters == 1) {
-        const char *ch_str = (chapter_ids && *chapter_ids) ? chapter_ids : "";
-        const char *ch_sql =
-            "SELECT chapter_id FROM chapters WHERE course_id=?1 "
-            "AND (?2='' OR instr(','||?2||',', ','||chapter_id||',')>0) ORDER BY chapter_id;";
-        sqlite3_stmt *stmt = NULL;
-        if (sqlite3_prepare_v2(db, ch_sql, -1, &stmt, NULL) != SQLITE_OK) return -1;
-        sqlite3_bind_int(stmt, 1, course_id);
-        sqlite3_bind_text(stmt, 2, ch_str, -1, SQLITE_STATIC);
-        int ch_list[64];
-        int n_ch = 0;
-        while (sqlite3_step(stmt) == SQLITE_ROW && n_ch < 64) {
-            ch_list[n_ch++] = sqlite3_column_int(stmt, 0);
-        }
-        sqlite3_finalize(stmt);
-
-        if (n_ch > 0) {
-            int base = rem / n_ch;
-            int extra = rem % n_ch;
-            for (int i = 0; i < n_ch; i++) {
-                int quota = base + (i < extra ? 1 : 0);
-                if (quota > 0 && insert_random_questions(db, attempt_id, course_id, chapter_ids, "", ch_list[i], quota) != 0) return -1;
-            }
-            picked = count_attempt_questions(db, attempt_id);
-            if (picked < 0) return -1;
-            rem = q_count - picked;
-        }
+        if (pick_balanced_by_chapters(db, attempt_id, course_id, chapter_ids, rem) != 0) return -1;
+        picked = count_attempt_questions(db, attempt_id);
+        if (picked < 0) return -1;
+        rem = q_count - picked;
     }
 
-    /* Bước 3: Bốc nốt phần còn lại ngẫu nhiên từ phạm vi đã chọn */
-    if (rem > 0) {
-        if (insert_random_questions(db, attempt_id, course_id, chapter_ids, "", 0, rem) != 0) return -1;
-    }
-
-    picked = count_attempt_questions(db, attempt_id);
-    return (picked == q_count) ? 0 : -1;
+    /* Bước 3: Bốc bù ngẫu nhiên phần còn lại từ toàn phạm vi đề */
+    if (rem > 0 && insert_random_questions(db, attempt_id, course_id, chapter_ids, "", 0, rem) != 0) return -1;
+    return count_attempt_questions(db, attempt_id) == q_count ? 0 : -1;
 }
 
 /**
@@ -436,36 +479,45 @@ int exam_session_history(sqlite3 *db, int student_id, const char *command, char 
 }
 
 /**
- * @brief Xử lý GET_ATTEMPT_REVIEW|<attempt_id>: trả chi tiết từng câu, đáp án đã chọn và đáp án chuẩn.
- * @note  Chỉ cho phép sinh viên chính chủ xem sau khi đã nộp bài VÀ phải thuộc phòng luyện tập (practice).
+ * @brief Xử lý lệnh GET_ATTEMPT_REVIEW|<attempt_id>: trả chi tiết từng câu, đáp án đã chọn
+ *        và đáp án đúng cho giao diện PracticeReviewDialog của sinh viên.
+ *        Ngữ cảnh thiết kế:
+ *        - Chỉ cho sinh viên chính chủ xem bài đã nộp ('submitted') thuộc phòng 'practice'
+ *          (chặn phòng 'official' bằng ERR|FORBIDDEN để không lộ đáp án đề thi thật).
+ *        - CHỈ đọc từ bảng bản chụp practice_reviews (do exam_session_capture_review lưu lúc nộp bài)
+ *          chứ KHÔNG đọc ngược bảng questions, đảm bảo nội dung lịch sử không bị thay đổi nếu
+ *          giảng viên chỉnh sửa ngân hàng câu hỏi về sau.
+ *        - Lượt cũ chưa có bản chụp sẽ trả has_snapshot=0 và review=null để UI chỉ hiện điểm.
+ * @param db          Kết nối SQLite đang mở.
+ * @param student_id  ID sinh viên lấy từ phiên đăng nhập trên Server (không tin ID từ client gửi).
+ * @param command     Bản tin thô "GET_ATTEMPT_REVIEW|<attempt_id>".
+ * @param reply       Bộ đệm nhận "OK|GET_ATTEMPT_REVIEW|{json}\n" hoặc "ERR|<MÃ>\n".
+ * @param capacity    Dung lượng tối đa của bộ đệm reply.
+ * @return int        0 nếu thành công, -1 nếu lỗi.
  */
-int exam_session_review(sqlite3 *db, int student_id, const char *command,
-                        char *reply, size_t capacity) {
-    if (!db || !command || !reply || capacity < 256)
-        return attempt_error(reply, capacity, "INVALID_REQUEST");
+int exam_session_review(sqlite3 *db, int student_id, const char *command, char *reply, size_t capacity) {
+    if (!db || !command || !reply || capacity < 256) return attempt_error(reply, capacity, "INVALID_REQUEST");
     if (student_id <= 0) return attempt_error(reply, capacity, "UNAUTHENTICATED");
 
+    /* Bước 1: Tách và kiểm tra attempt_id chỉ gồm chữ số dương (dùng strtoll + errno để bắt tràn số) */
     const char prefix[] = "GET_ATTEMPT_REVIEW|";
-    if (strncmp(command, prefix, sizeof(prefix) - 1))
-        return attempt_error(reply, capacity, "INVALID_REQUEST");
-    const char *text = command + sizeof(prefix) - 1;
-    if (!*text) return attempt_error(reply, capacity, "INVALID_REQUEST");
-    for (const char *p = text; *p; p++)
+    if (strncmp(command, prefix, sizeof(prefix) - 1)) return attempt_error(reply, capacity, "INVALID_REQUEST");
+    const char *id_text = command + sizeof(prefix) - 1;
+    if (!*id_text) return attempt_error(reply, capacity, "INVALID_REQUEST");
+    for (const char *p = id_text; *p; p++)
         if (*p < '0' || *p > '9') return attempt_error(reply, capacity, "INVALID_REQUEST");
-    errno = 0;
-    char *end = NULL;
-    sqlite3_int64 id = strtoll(text, &end, 10);
+    errno = 0;        /* Reset errno trước khi gọi strtoll() để phát hiện lỗi tràn kiểu */
+    char *end = NULL; /* strtoll() ghi địa chỉ ký tự đầu tiên không phải số vào end */
+    sqlite3_int64 id = strtoll(id_text, &end, 10);
     if (errno || *end || id <= 0) return attempt_error(reply, capacity, "INVALID_REQUEST");
 
-    /* Kiểm tra lượt thi tồn tại, thuộc sinh viên và có phải phòng luyện tập hay không */
+    /* Bước 2: Xác nhận đúng sinh viên chính chủ, lượt đã nộp, còn active trong phòng và là 'practice' */
     const char *chk_sql =
-        "SELECT r.type FROM attempts a "
-        "JOIN sessions s ON s.session_id=a.session_id "
-        "JOIN exam_rooms r ON r.room_id=s.room_id "
-        "JOIN users u ON u.user_id=a.student_id "
+        "SELECT r.type FROM attempts a JOIN sessions s ON s.session_id=a.session_id "
+        "JOIN exam_rooms r ON r.room_id=s.room_id JOIN users u ON u.user_id=a.student_id "
         "JOIN room_students rs ON rs.room_id=s.room_id AND rs.student_id=a.student_id "
         "WHERE a.attempt_id=? AND a.student_id=? AND a.status='submitted' "
-        "AND u.role='student' AND u.status='approved' AND rs.status='active' LIMIT 1;";
+        "  AND u.role='student' AND u.status='approved' AND rs.status='active' LIMIT 1;";
     sqlite3_stmt *stmt = NULL;
     if (sqlite3_prepare_v2(db, chk_sql, -1, &stmt, NULL) != SQLITE_OK)
         return attempt_error(reply, capacity, "DATABASE_ERROR");
@@ -477,32 +529,28 @@ int exam_session_review(sqlite3 *db, int student_id, const char *command,
         return attempt_error(reply, capacity, rc == SQLITE_DONE ? "RESULT_NOT_AVAILABLE" : "DATABASE_ERROR");
     }
     const char *room_type = (const char *)sqlite3_column_text(stmt, 0);
-    int is_practice = (room_type && strcmp(room_type, "practice") == 0);
+    int is_practice = room_type && !strcmp(room_type, "practice");
     sqlite3_finalize(stmt);
     if (!is_practice) return attempt_error(reply, capacity, "FORBIDDEN");
 
-    /* Chỉ đọc bản chụp cố định từ bảng practice_reviews để nội dung lịch sử không đổi
-     * khi giảng viên chỉnh sửa ngân hàng câu hỏi. Nếu lượt cũ chưa có bản chụp thì trả review=null. */
+    /* Bước 3: Đóng gói JSON trực tiếp bằng json_object() của SQLite (tự escape dấu ngoặc & tiếng Việt) */
     const char *sql =
         "SELECT json_object('attempt_id',a.attempt_id,'session_name',s.session_name,"
-        "'exam_title',e.title,'room_type',r.type,'score',a.score,'submit_at',a.submit_at,"
-        "'has_snapshot',EXISTS(SELECT 1 FROM practice_reviews pr WHERE pr.attempt_id=a.attempt_id),"
-        "'review',json((SELECT pr.payload FROM practice_reviews pr WHERE pr.attempt_id=a.attempt_id))) "
+        "  'exam_title',e.title,'room_type',r.type,'score',a.score,'submit_at',a.submit_at,"
+        "  'has_snapshot',EXISTS(SELECT 1 FROM practice_reviews pr WHERE pr.attempt_id=a.attempt_id),"
+        "  'review',json((SELECT pr.payload FROM practice_reviews pr WHERE pr.attempt_id=a.attempt_id))) "
         "FROM attempts a JOIN sessions s ON s.session_id=a.session_id "
         "JOIN exam_rooms r ON r.room_id=s.room_id JOIN exams e ON e.exam_id=s.exam_id "
-        "WHERE a.attempt_id=?";
+        "WHERE a.attempt_id=?;";
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK)
         return attempt_error(reply, capacity, "DATABASE_ERROR");
     sqlite3_bind_int64(stmt, 1, id);
     rc = sqlite3_step(stmt);
-    if (rc != SQLITE_ROW) {
-        sqlite3_finalize(stmt);
-        return attempt_error(reply, capacity, "DATABASE_ERROR");
-    }
+    if (rc != SQLITE_ROW) { sqlite3_finalize(stmt); return attempt_error(reply, capacity, "DATABASE_ERROR"); }
+    /* Phải snprintf sao chép JSON ra reply TRƯỚC khi sqlite3_finalize() thu hồi bộ nhớ của json */
     const char *json = (const char *)sqlite3_column_text(stmt, 0);
     int length = json ? snprintf(reply, capacity, "OK|GET_ATTEMPT_REVIEW|%s\n", json) : -1;
     sqlite3_finalize(stmt);
-    if (length < 0 || (size_t)length >= capacity)
-        return attempt_error(reply, capacity, "RESPONSE_TOO_LARGE");
+    if (length < 0 || (size_t)length >= capacity) return attempt_error(reply, capacity, "RESPONSE_TOO_LARGE");
     return 0;
 }
