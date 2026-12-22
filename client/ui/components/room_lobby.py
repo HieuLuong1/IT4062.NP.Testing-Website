@@ -12,7 +12,7 @@ from workers.room_lobby_worker import RoomLobbyWorker
 from ui.components.session_questions import SessionQuestions
 from ui.components.session_monitor import SessionMonitor
 from ui.components.custom_inputs import TableActionButton
-from ui.components.practice_results import show_practice_review, choose_practice_attempt
+from ui.components.practice_results import choose_practice_attempt
 
 STATUS_LABELS = {"scheduled": "Chưa mở", "running": "Đang diễn ra",
                  "completed": "Đã kết thúc", "cancelled": "Đã hủy"}
@@ -32,7 +32,9 @@ class PracticeReviewDialog(QDialog):
         root.setContentsMargins(20, 16, 20, 16)
         root.setSpacing(12)
 
-        questions = review.get("questions", [])
+        raw_items = review.get("review")
+        has_snapshot = isinstance(raw_items, list)
+        questions = raw_items if has_snapshot else []
         correct_cnt = sum(1 for q in questions if q.get("is_correct"))
 
         summary = QFrame()
@@ -47,7 +49,14 @@ class PracticeReviewDialog(QDialog):
         lbl_title.setTextFormat(Qt.TextFormat.PlainText)
         lbl_title.setWordWrap(True)
         lbl_title.setStyleSheet("font-size: 16px; font-weight: 700; color: #1e3c72; border: none;")
-        lbl_sub = QLabel(f"Nộp lúc: {review.get('submit_at', '')}   •   Số câu đúng: {correct_cnt}/{len(questions)}")
+        meta_parts = []
+        if review.get("attempt_id"):
+            meta_parts.append(f"Lượt #{review['attempt_id']}")
+        if review.get("submit_at"):
+            meta_parts.append(f"Nộp lúc: {review['submit_at']}")
+        if has_snapshot:
+            meta_parts.append(f"Số câu đúng: {correct_cnt}/{len(questions)}")
+        lbl_sub = QLabel("   •   ".join(meta_parts))
         lbl_sub.setStyleSheet("font-size: 13px; color: #64748b; border: none;")
         info_col.addWidget(lbl_title)
         info_col.addWidget(lbl_sub)
@@ -68,6 +77,22 @@ class PracticeReviewDialog(QDialog):
         blay = QVBoxLayout(body)
         blay.setContentsMargins(0, 0, 4, 0)
         blay.setSpacing(10)
+
+        if not has_snapshot:
+            notice = QFrame()
+            notice.setObjectName("reviewNoticeCard")
+            notice.setStyleSheet(
+                "QFrame#reviewNoticeCard { background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; }"
+            )
+            nlay = QVBoxLayout(notice)
+            nlay.setContentsMargins(16, 14, 16, 14)
+            lbl_notice = QLabel(
+                "Lượt làm bài cũ này chưa có bản chụp chi tiết nên chỉ hiển thị điểm số và thời gian nộp bài."
+            )
+            lbl_notice.setWordWrap(True)
+            lbl_notice.setStyleSheet("color: #92400e; font-size: 14px; font-weight: 600; border: none;")
+            nlay.addWidget(lbl_notice)
+            blay.addWidget(notice)
 
         for idx, q in enumerate(questions, 1):
             is_ok = bool(q.get("is_correct"))
@@ -102,8 +127,10 @@ class PracticeReviewDialog(QDialog):
             clay.addLayout(qtop)
 
             if q.get("question_type") == "short_answer":
-                stu = q.get("student_text", "") or "(Chưa trả lời)"
-                acc = ", ".join(q.get("accepted_answers", []))
+                stu = q.get("answer_text") if "answer_text" in q else q.get("student_text", "")
+                stu = stu or "(Chưa trả lời)"
+                acc_list = q.get("correct_texts") if "correct_texts" in q else q.get("accepted_answers", [])
+                acc = ", ".join(acc_list)
                 lbl_stu = QLabel(f"Câu trả lời của bạn: {stu}")
                 lbl_stu.setTextFormat(Qt.TextFormat.PlainText)
                 lbl_stu.setWordWrap(True)
@@ -330,8 +357,8 @@ class RoomLobby(QWidget):
         elif self.action == "result":
             data = result["result"]
             self.timer.stop()
-            if data.get("review") is not None:
-                show_practice_review(self, data)
+            if data.get("review") is not None or data.get("room_type") == "practice":
+                PracticeReviewDialog(data, self).exec()
                 if self.active:
                     self.timer.start()
                 return

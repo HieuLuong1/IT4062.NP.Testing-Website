@@ -172,17 +172,28 @@ class SessionMonitor(QWidget):
         """Giảm theo đồng hồ đơn điệu giữa các phản hồi server; không dùng giờ máy client."""
         if self.progress is None or not self.elapsed.isValid():
             return
+        is_unlimited = (
+            self.progress.get("room_type") == "practice"
+            or bool(self.progress.get("unlimited_time"))
+        )
         seconds = self.elapsed.elapsed() // 1000
         for row, student in enumerate(self.progress["participants"]):
-            remaining = max(0, student["remaining_seconds"] - seconds)
-            hours, rest = divmod(remaining, 3600)
-            minutes, secs = divmod(rest, 60)
-            self.table.item(row, 4).setText(f"{hours:02d}:{minutes:02d}:{secs:02d}")
-            status = "Đang làm"
-            if remaining == 0:
-                status = "Hết giờ"
-            elif self.progress["status"] != "running":
-                status = "Kíp chưa mở" if self.progress["status"] == "scheduled" else "Kíp đã đóng"
+            if is_unlimited:
+                self.table.item(row, 4).setText("Không giới hạn")
+                if self.progress["status"] == "running":
+                    status = "Đang làm"
+                else:
+                    status = "Kíp chưa mở" if self.progress["status"] == "scheduled" else "Kíp đã đóng"
+            else:
+                remaining = max(0, student["remaining_seconds"] - seconds)
+                hours, rest = divmod(remaining, 3600)
+                minutes, secs = divmod(rest, 60)
+                self.table.item(row, 4).setText(f"{hours:02d}:{minutes:02d}:{secs:02d}")
+                status = "Đang làm"
+                if remaining == 0:
+                    status = "Hết giờ"
+                elif self.progress["status"] != "running":
+                    status = "Kíp chưa mở" if self.progress["status"] == "scheduled" else "Kíp đã đóng"
             self.table.item(row, 5).setText(status)
             set_room_badge(self.table, row, 5, status, "green" if status == "Đang làm" else "orange")
 

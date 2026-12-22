@@ -78,13 +78,14 @@ int session_monitor_handle(sqlite3 *db, int user_id, const char *command,
         "WHERE a.session_id=?1 AND a.status='in_progress' "
         "AND a.attempt_id>?2 ORDER BY a.attempt_id LIMIT ?3), "
         "shown AS (SELECT * FROM page ORDER BY attempt_id LIMIT ?4) "
-        "SELECT json_object('session_id',s.session_id,'room_id',s.room_id,'session_name',s.session_name,"
+        "SELECT json_object('session_id',s.session_id,'room_id',s.room_id,'room_type',r.type,"
+        "'unlimited_time',r.type='practice','session_name',s.session_name,"
         "'exam_title',e.title,'status',s.status,'server_time',datetime('now','localtime'),"
         "'next_cursor',CASE WHEN (SELECT count(*) FROM page)>?4 THEN (SELECT max(attempt_id) FROM shown) ELSE 0 END,"
         "'participants',json((SELECT json_group_array(json_object('attempt_id',attempt_id,'student_id',student_id,"
         "'fullname',fullname,'email',username,'start_at',start_at,'total',total,'answered',answered,"
         "'last_saved',last_saved,'remaining_seconds',remaining_seconds)) FROM (SELECT * FROM shown ORDER BY attempt_id)))) "
-        "FROM sessions s JOIN exams e ON e.exam_id=s.exam_id WHERE s.session_id=?1";
+        "FROM sessions s JOIN exam_rooms r ON r.room_id=s.room_id JOIN exams e ON e.exam_id=s.exam_id WHERE s.session_id=?1";
     if (sqlite3_prepare_v2(db,sql,-1,&stmt,NULL)!=SQLITE_OK)
         return error_reply(reply,capacity,"DATABASE_ERROR");
     sqlite3_bind_int64(stmt,1,session_id);

@@ -90,6 +90,7 @@ class SessionQuestions(QWidget):
         self.closed_attempt = False
         self.restoring = False
         self.suspended = False
+        self.is_unlimited = False
         self.remaining_seconds = 0
         self.continue_saving = False
 
@@ -301,13 +302,28 @@ class SessionQuestions(QWidget):
             self._image_worker.finished.connect(self._clear_image_worker)
             self._image_worker.start()
 
-        # Bắt đầu đồng hồ đếm ngược; nếu đã hết hạn thì tự nộp ngay.
-        self.remaining_seconds = self._calc_remaining_seconds(attempt)
-        self._update_countdown_label()
-        if self.remaining_seconds > 0:
-            self.deadline_timer.start()
+        # Bài luyện tập không giới hạn thời gian: không đếm ngược và không tự động nộp.
+        deadline_val = (attempt.get("deadline") or "").strip()
+        has_server_rem = isinstance(attempt.get("remaining_seconds"), int) and attempt["remaining_seconds"] > 0
+        self.is_unlimited = (not deadline_val and not has_server_rem)
+        if self.is_unlimited:
+            self.remaining_seconds = 0
+            self.countdown_label.setStyleSheet(
+                "color: #0f766e; background: #f0fdfa; border: 1px solid #99f6e4; "
+                "border-radius: 6px; padding: 6px 12px; font-size: 13px; font-weight: 600;"
+            )
+            self.countdown_label.setText("Không giới hạn thời gian")
         else:
-            self._auto_submit()
+            self.countdown_label.setStyleSheet(
+                "color: #991b1b; background: #fee2e2; border-radius: 6px; "
+                "padding: 6px 12px; font-size: 14px; font-weight: 600;"
+            )
+            self.remaining_seconds = self._calc_remaining_seconds(attempt)
+            self._update_countdown_label()
+            if self.remaining_seconds > 0:
+                self.deadline_timer.start()
+            else:
+                self._auto_submit()
 
     @staticmethod
     def _apply_image_to_label(lbl, raw_bytes):
@@ -359,7 +375,7 @@ class SessionQuestions(QWidget):
 
     def _on_tick(self):
         """Giảm 1 giây mỗi nhịp; về 0 thì khóa bài và tự động nộp."""
-        if self.closed_attempt or self.submitting:
+        if self.is_unlimited or self.closed_attempt or self.submitting:
             self.deadline_timer.stop()
             return
         if self.remaining_seconds > 0:
@@ -371,7 +387,7 @@ class SessionQuestions(QWidget):
     def _auto_submit(self):
         """Tự động nộp khi hết giờ mà không hỏi hộp thoại xác nhận."""
         self.deadline_timer.stop()
-        if self.closed_attempt or self.submitting or self.network is None:
+        if self.is_unlimited or self.closed_attempt or self.submitting or self.network is None:
             return
         self.auto_submitting = True
         self.submitting = True

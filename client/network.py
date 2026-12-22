@@ -1178,7 +1178,7 @@ class NetworkClient:
             return self._room_error("ERR|INVALID_RESPONSE")
 
     def get_attempt_review(self, attempt_id):
-        """Lấy chi tiết bài làm kèm đáp án đúng/sai cho sinh viên ở phòng luyện tập."""
+        """Lấy bản chụp bài làm kèm đáp án đúng/sai từ practice_reviews cho phòng luyện tập."""
         if not self._valid_room_id(attempt_id):
             return self._room_error("ERR|INVALID_REQUEST")
         response = self._lobby_send(f"GET_ATTEMPT_REVIEW|{attempt_id}")
@@ -1187,8 +1187,11 @@ class NetworkClient:
             return {"success": False, "message": self._map_error(parts, "Chưa thể xem lại bài làm này.")}
         try:
             review = json.loads(parts[2])
-            if not isinstance(review, dict) or not isinstance(review.get("questions"), list):
+            if not isinstance(review, dict) or not self._valid_room_id(review.get("attempt_id")):
                 raise ValueError("Dữ liệu xem lại không hợp lệ")
+            items = review.get("review")
+            if items is not None and not isinstance(items, list):
+                raise ValueError("Danh sách câu hỏi không hợp lệ")
             return {"success": True, "review": review}
         except (ValueError, TypeError, RecursionError):
             return self._room_error("ERR|INVALID_RESPONSE")
@@ -1215,6 +1218,8 @@ class NetworkClient:
                     or not self._valid_room_id(progress.get("next_cursor"), allow_zero=True)
                     or not isinstance(progress.get("participants"), list) or len(progress["participants"]) > 20):
                 raise ValueError("Thông tin theo dõi không hợp lệ")
+            if progress.get("room_type") is not None and progress["room_type"] not in ("official", "practice"):
+                raise ValueError("Loại phòng theo dõi không hợp lệ")
             last_id = cursor
             for student in progress["participants"]:
                 if (not isinstance(student, dict) or not self._valid_room_id(student.get("attempt_id"))

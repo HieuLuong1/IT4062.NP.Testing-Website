@@ -373,7 +373,7 @@ int exam_session_result(sqlite3 *db, int student_id, const char *command,
     sqlite3_int64 id = strtoll(text, &end, 10);
     if (errno || *end || id <= 0) return attempt_error(reply, capacity, "INVALID_REQUEST");
     const char *sql = "SELECT json_object('attempt_id',a.attempt_id,'session_name',s.session_name,"
-        "'exam_title',e.title,'score',a.score,'submit_at',a.submit_at,"
+        "'exam_title',e.title,'room_type',r.type,'score',a.score,'submit_at',a.submit_at,"
         "'review',json(CASE WHEN r.type='practice' THEN (SELECT payload FROM practice_reviews WHERE attempt_id=a.attempt_id) ELSE NULL END)) "
         "FROM attempts a JOIN sessions s ON s.session_id=a.session_id "
         "JOIN exam_rooms r ON r.room_id=s.room_id JOIN exams e ON e.exam_id=s.exam_id JOIN users u ON u.user_id=a.student_id "
@@ -481,22 +481,15 @@ int exam_session_review(sqlite3 *db, int student_id, const char *command,
     sqlite3_finalize(stmt);
     if (!is_practice) return attempt_error(reply, capacity, "FORBIDDEN");
 
-    /* Gom toàn bộ câu hỏi, phương án đã chọn và đáp án đúng thành 1 JSON trả về */
+    /* Chỉ đọc bản chụp cố định từ bảng practice_reviews để nội dung lịch sử không đổi
+     * khi giảng viên chỉnh sửa ngân hàng câu hỏi. Nếu lượt cũ chưa có bản chụp thì trả review=null. */
     const char *sql =
         "SELECT json_object('attempt_id',a.attempt_id,'session_name',s.session_name,"
-        "'exam_title',e.title,'score',a.score,'submit_at',a.submit_at,"
-        "'questions',json((SELECT json_group_array(json(qitem)) FROM ("
-        "SELECT json_object('question_id',q.question_id,'content',q.content,'question_type',q.question_type,"
-        "'is_correct',coalesce((SELECT max(ans.is_correct) FROM answers ans WHERE ans.attempt_question_id=aq.attempt_question_id),0),"
-        "'student_text',coalesce((SELECT ans.answer_text FROM answers ans WHERE ans.attempt_question_id=aq.attempt_question_id LIMIT 1),''),"
-        "'accepted_answers',json((SELECT json_group_array(sa.answer_text) FROM question_short_answers sa WHERE sa.question_id=q.question_id)),"
-        "'options',json((SELECT json_group_array(json(opt)) FROM ("
-        "SELECT json_object('option_id',o.option_id,'content',o.content,'is_correct',o.is_correct,"
-        "'selected',EXISTS(SELECT 1 FROM answers ans WHERE ans.attempt_question_id=aq.attempt_question_id AND ans.selected_option_id=o.option_id)) AS opt "
-        "FROM question_options o WHERE o.question_id=q.question_id ORDER BY o.option_id)))) AS qitem "
-        "FROM attempt_questions aq JOIN questions q ON q.question_id=aq.question_id "
-        "WHERE aq.attempt_id=a.attempt_id ORDER BY aq.attempt_question_id)))) "
-        "FROM attempts a JOIN sessions s ON s.session_id=a.session_id JOIN exams e ON e.exam_id=s.exam_id "
+        "'exam_title',e.title,'room_type',r.type,'score',a.score,'submit_at',a.submit_at,"
+        "'has_snapshot',EXISTS(SELECT 1 FROM practice_reviews pr WHERE pr.attempt_id=a.attempt_id),"
+        "'review',json((SELECT pr.payload FROM practice_reviews pr WHERE pr.attempt_id=a.attempt_id))) "
+        "FROM attempts a JOIN sessions s ON s.session_id=a.session_id "
+        "JOIN exam_rooms r ON r.room_id=s.room_id JOIN exams e ON e.exam_id=s.exam_id "
         "WHERE a.attempt_id=?";
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK)
         return attempt_error(reply, capacity, "DATABASE_ERROR");
