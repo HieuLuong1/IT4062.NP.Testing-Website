@@ -10,6 +10,7 @@ void sessionReset(ClientSession *client){
         fclose(client->bin_fp);
         client->bin_fp = NULL;
     }
+    // Xóa file ảnh đang gửi dở 
     if(client->binaryMode && client->binaryRemaining > 0 && client->imageName[0] != '\0'){
         char path[512] = {0};
         snprintf(path, sizeof(path), "%s/%s", IMAGE_DIR_PATH, client->imageName);

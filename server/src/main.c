@@ -120,11 +120,14 @@ int main(int argc, char *argv[]){
         g_pfds[i].fd = -1;
         g_pfds[i].events = POLLIN;  
     } 
+    // Kiểm tra thời gian hết giờ làm bài của bài thi
     time_t last_expiry_check = 0;
     while(1){
         for(int i = 0; i < MAX_CLIENTS; i++){
             if(g_pfds[i + 1].fd >= 0){
+                // Khai báo POLLIN cho các socket đang kết nối
                 g_pfds[i + 1].events = POLLIN;
+                // Đối với các client chưa gửi hết dữ liệu, khai báo thêm cờ POLLOUT bắt sự kiện đã tiêu hóa xong bộ đệm
                 if(g_clients[i].out_len > g_clients[i].out_sent){
                     g_pfds[i + 1].events |= POLLOUT;
                 }
@@ -147,6 +150,7 @@ int main(int argc, char *argv[]){
             last_expiry_check = now;
         }
         // Xử lí client mới kết nối đến
+        // ready chỉ đếm số tín hiệu được báo qua socket, không phải số lượng client kết nối tới
         if(ready > 0 && (g_pfds[0].revents & POLLIN)){
             while(1){
                 struct sockaddr_in cli_addr; 
@@ -188,12 +192,14 @@ int main(int argc, char *argv[]){
         for(int i = 0; i < MAX_CLIENTS && ready > 0; i++){
             if(g_pfds[i + 1].fd < 0 || g_pfds[i + 1].revents == 0) continue; 
             ready--; // Ngoài pfds[0] mọi pfds chỉ quản lí 1 socket nên mỗi lần thực thi đều giảm ready đi 1 đơn vị 
+            // Nếu client gửi tín hiệu POLLIN 
             if(g_pfds[i + 1].revents & (POLLIN | POLLHUP | POLLERR)){
                 int status = sessionHandleStream(&g_clients[i]);
                 if(status > 0) g_last_active[i] = now; 
                 else if(status == 0) closeClientSlot(g_pfds, i, "Client stop connecting"); 
                 else { closeClientSlot(g_pfds, i, "Error from client"); continue; }
             }
+            // Nếu client gửi tín hiệu POLLOUT
             if(g_pfds[i + 1].fd >= 0 && (g_pfds[i + 1].revents & POLLOUT)){
                 if(flushOut(&g_clients[i]) < 0){
                     loggerWrite(LOG_WARN, "NET", g_clients[i].fd, g_clients[i].is_authenticated ? g_clients[i].user_id : -1, "SEND_FLUSH", "FAIL", "Error flushing output");
