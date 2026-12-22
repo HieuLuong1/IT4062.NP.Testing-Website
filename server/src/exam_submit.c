@@ -65,8 +65,8 @@ void handleSubmitExam(sqlite3 *db, int user_id, const char *role, int attempt_id
     }
     sqlite3_bind_int(stmtQuestion, 1, attempt_id);
     int aqIds[1000] = {0}; // Giả sử không có quá 1000 câu hỏi trong một bài thi
-    int qIds[1000] = {0};
-    char qTypes[1000][20] = {{0}};
+    int qIds[1000] = {0}; // Mã câu hỏi gốc
+    char qTypes[1000][20] = {{0}}; // Dạng câu hỏi
     int count = 0;
     while(sqlite3_step(stmtQuestion) == SQLITE_ROW && count < 1000){
         aqIds[count] = sqlite3_column_int(stmtQuestion, 0);
@@ -76,16 +76,19 @@ void handleSubmitExam(sqlite3 *db, int user_id, const char *role, int attempt_id
         count++;
     }
     sqlite3_finalize(stmtQuestion);
+    // Nếu đề không có câu nào thì ROLLBACK rồi thoát 
     if(count == 0){
         sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
         snprintf(resp, resp_size, "ERR|NO_QUESTIONS_FOUND");
         return;
     }
-    double pointPerQuestion = 10.0 / (double) count;
+    // Bắt đầu tính điểm 
+    double pointPerQuestion = 10.0 / (double) count; // Điểm mỗi câu đúng được chia trung bình như nhau
     int correctCount = 0;
     double totalScore = 0.0;
     for(int i = 0; i < count; i++){
         int isCorrect = 0;
+        // Tìm đúng đáp án rồi so sánh xem có phải là đáp án đúng hay không
         if(strcmp(qTypes[i], "single_choice") == 0){
             const char *sqlSC = "select qo.is_correct from answers a join question_options qo on a.selected_option_id = qo.option_id where a.attempt_question_id = ? limit 1;";
             sqlite3_stmt *st = NULL;
@@ -97,6 +100,7 @@ void handleSubmitExam(sqlite3 *db, int user_id, const char *role, int attempt_id
                 sqlite3_finalize(st);
             }  
         }
+        // Phải đúng hết đáp án mới có điểm
         else if(strcmp(qTypes[i], "multiple_choice") == 0){
             const char *sqlMC = "select (select count(*) from question_options where question_id = ? and is_correct = 1), (select count(distinct a.selected_option_id) from answers a join question_options qo on a.selected_option_id = qo.option_id where a.attempt_question_id = ? and qo.is_correct = 1), (select count(*) from answers a join question_options qo on a.selected_option_id = qo.option_id where a.attempt_question_id = ? and qo.is_correct = 0);";
             sqlite3_stmt *st = NULL;
@@ -105,8 +109,11 @@ void handleSubmitExam(sqlite3 *db, int user_id, const char *role, int attempt_id
                 sqlite3_bind_int(st, 2, aqIds[i]);
                 sqlite3_bind_int(st, 3, aqIds[i]);
                 if(sqlite3_step(st) == SQLITE_ROW){
+                    // Đếm xem có bao nhiêu đáp án đúng của câu hỏi
                     int totalCorrectOpts = sqlite3_column_int(st, 0);
+                    // Đếm xem có bao nhiêu đáp án đúng mà sinh viên chọn
                     int chosenCorrectOpts = sqlite3_column_int(st, 1);
+                    // Đáp án sai mà sinh viên chọn 
                     int chosenWrongOpts = sqlite3_column_int(st, 2);
                     if(totalCorrectOpts > 0 && chosenCorrectOpts == totalCorrectOpts && chosenWrongOpts == 0) isCorrect = 1;
                 }
@@ -118,9 +125,11 @@ void handleSubmitExam(sqlite3 *db, int user_id, const char *role, int attempt_id
             sqlite3_stmt *st_ans = NULL;
             char userAns[512] = {0};
             int hasAns = 0;
+            // Lấy đáp án sinh viên điền rồi loại bỏ kí tự trống
             if(sqlite3_prepare_v2(db, sqlSA, -1, &st_ans, NULL) == SQLITE_OK){
                 sqlite3_bind_int(st_ans, 1, aqIds[i]);
                 if(sqlite3_step(st_ans) == SQLITE_ROW){
+                    
                     const char *txt = (const char *)sqlite3_column_text(st_ans, 0);
                     if(txt){
                         snprintf(userAns, sizeof(userAns), "%s", txt);
@@ -130,6 +139,7 @@ void handleSubmitExam(sqlite3 *db, int user_id, const char *role, int attempt_id
                 }
                 sqlite3_finalize(st_ans);
             }
+            // So sánh 2 câu trả lời với nhau chỉ cần tìm được 1 dòng đúng là được ghi nhận điểm
             if(hasAns && strlen(userAns) > 0){
                 const char *sqlSA = "select answer_text from question_short_answers where question_id = ?;";
                 sqlite3_stmt *st = NULL;

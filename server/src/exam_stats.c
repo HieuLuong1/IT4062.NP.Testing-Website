@@ -5,6 +5,7 @@
 #include "exam_stats.h"
 #include "logger.h"
 
+// Đầu ra là kết quả trung bình của các phòng thi 
 void handleListRooms(sqlite3 *db, int user_id, const char *role, char *resp, size_t resp_size){
     if(!db || !resp || resp_size == 0) return; 
     if(!role || strcasecmp(role, "teacher") != 0){
@@ -45,6 +46,7 @@ void handleListRooms(sqlite3 *db, int user_id, const char *role, char *resp, siz
     loggerWrite(LOG_INFO, "STATS", -1, user_id, "LIST_RESULT_ROOMS", "OK", "Returned %d rows", count);
 }
 
+// Lấy ra thông tin của từng sinh viên ở trong 1 phòng thi
 void handleListRoom(sqlite3 *db, int user_id, const char *role, const char *roomCode, char *resp, size_t resp_size){
     if(!db || !roomCode || !resp || resp_size == 0) return;
     if(!role || strcasecmp(role, "teacher") != 0){

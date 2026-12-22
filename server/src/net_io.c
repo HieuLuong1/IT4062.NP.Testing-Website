@@ -27,7 +27,7 @@ ssize_t sendAll(int fd, const void *buf, size_t len){
     const char *ptr = (const char *) buf;
 
     while(totalSent < len){
-        // Cờ MSG_NOSIGNAL chặn SIGPIPE 
+        // Cờ MSG_NOSIGNAL chặn SIGPIPE, tín hiệu tắt server
         ssize_t sent = send(fd, ptr + totalSent, len - totalSent, MSG_NOSIGNAL); 
         if(sent < 0){
             // Dữ liệu chưa gửi được qua mạng có thể là lỗi do HDH nên continue để gửi lại 
@@ -61,7 +61,7 @@ int flushOut(ClientSession *client){
         if(n > 0) client->out_sent += (int)n;
         else if(n < 0){
             if(errno == EINTR) continue;
-            if(errno == EAGAIN || errno == EWOULDBLOCK) return 0;
+            if(errno == EAGAIN || errno == EWOULDBLOCK) return 0; // Bộ đệm của mạng client đã đầy 
             return -1;
         }
         else return -1;
@@ -76,7 +76,7 @@ int flushOut(ClientSession *client){
 int queueLine(ClientSession *client, const char *line){
     if(!client || client->fd < 0 || !line) return -1;
     int len = (int)strlen(line);
-    /* Bo xuong dong du neu handler da ghi san '\n' o cuoi resp */
+    // Bỏ dấu xuống dòng dư thừa
     while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) len--;
     if (len == 0) return 0; // Không gửi dòng trống
     if (client->out_len + len + 1 > BUFFER_SIZE) return -1; // Tràn kho gửi
@@ -160,11 +160,13 @@ int sessionHandleStream(ClientSession *client){
                 }
             }
             else{
+                // Giao thức được quy ước bằng mỗi câu client gửi kết thúc bởi kí tự \n
                 char* nl = strchr(client->recv_buf, '\n');
                 if(!nl) break;
                 int drop = (int)(nl - client->recv_buf) + 1;
                 *nl = '\0';
                 client->recv_buf[strcspn(client->recv_buf, "\r")] = '\0';
+                // Bỏ qua nếu là dòng rỗng. Nếu không thì bắt đầu xử lí giao thức
                 if(client->recv_buf[0] != '\0'){
                     char resp[BUFFER_SIZE] = {0};
                     protocolDispatch(client, client->recv_buf, resp, sizeof(resp));

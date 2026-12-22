@@ -28,23 +28,23 @@ void loggerWrite(LogLevel level, const char *req_id, int fd, int uid, const char
     fprintf(log_file, "[%s] [%s] [req_id: %s] [fd: %d] [uid: %d] [event: %s] ", 
         time_str, 
         level_str[level], 
-        req_id ? req_id : "N/A", 
-        fd, 
-        uid, 
+        req_id ? req_id : "N/A", // Vấn đề của
+        fd, // Kết nối socket liên quan
+        uid, // Người dùng liên quan 
         event ? event : "N/A");
-    
+    // Có thể nhận nhiều hơn 1 dòng log cố định 
     char logMessage[1024] = {0};
     va_list args;
     va_start(args, fmt);
     vsnprintf(logMessage, sizeof(logMessage), fmt, args);
     va_end(args);
     // Tự động che mật khẩu ở các nhiệm vụ liên quan đến đăng nhập 
-    if(strncmp(logMessage, "LOGIN ", 6) == 0 || strncmp(logMessage, "REGISTER ", 9) == 0){
-        char *p1 = strchr(logMessage, ' '); // tìm khoảng trống đầu tiên 
+    if(strncmp(logMessage, "LOGIN|", 6) == 0 || strncmp(logMessage, "REGISTER|", 9) == 0){
+        char *p1 = strchr(logMessage, '|'); // tìm khoảng trống đầu tiên 
         if(p1) {
-            char *p2 = strchr(p1 + 1, ' '); // tìm khoảng trống thứ hai
+            char *p2 = strchr(p1 + 1, '|'); // tìm khoảng trống thứ hai
             if(p2) {
-                char *p3 = strchr(p2 + 1, ' '); // tìm khoảng trống thứ ba
+                char *p3 = strchr(p2 + 1, '|'); // tìm khoảng trống thứ ba
                 if(p3) {
                     size_t tailLen = strlen(p3);
                     p2[1] = '*'; p2[2] = '*'; p2[3] = '*';
