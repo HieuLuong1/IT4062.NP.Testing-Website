@@ -73,10 +73,11 @@ int auth_validate_email(const char *email, const char *role) {
 /**
  * @brief Xử lý lệnh REGISTER đăng ký tài khoản từ client.
  *
- * Cú pháp bản tin: REGISTER <email> <pwd_hash> <fullname...> <role>
+ * Cú pháp bản tin (đồng bộ dấu '|' với lệnh LOGIN):
+ *   REGISTER|<email>|<pwd_hash>|<fullname>|<role>
  *
  * @param client Con trỏ phiên kết nối của client.
- * @param params Chuỗi tham số phía sau lệnh REGISTER.
+ * @param params Chuỗi tham số "<email>|<pwd_hash>|<fullname>|<role>" sau lệnh REGISTER.
  * @param resp Buffer để ghi chuỗi phản hồi gửi về client.
  * @param resp_cap Dung lượng tối đa của buffer phản hồi.
  */
@@ -91,52 +92,20 @@ void auth_handle_register(ClientSession *client, const char *params, char *resp,
         return;
     }
 
-    char buf[1024];
-    strncpy(buf, params, sizeof(buf) - 1);
-    buf[sizeof(buf) - 1] = '\0';
-
-    /* 1. Tách email (token đầu tiên) */
-    char *p = buf;
-    while (*p == ' ') p++;
-    char *email = p;
-    char *space1 = strchr(p, ' ');
-    if (!space1) {
+    /* 1. Tách 4 trường phân cách bởi '|' (giữ nguyên dấu cách trong họ tên tiếng Việt) */
+    char email[64] = {0};
+    char pwd_hash[65] = {0};
+    char fullname[128] = {0};
+    char role[16] = {0};
+    if (sscanf(params, "%63[^|]|%64[^|]|%127[^|]|%15s", email, pwd_hash, fullname, role) != 4) {
         snprintf(resp, resp_cap, "ERR|BAD_FORMAT|Cu phap: REGISTER|<email>|<pwd_hash>|<fullname>|<role>\n");
         return;
     }
-    *space1 = '\0';
-
-    /* 2. Tách pwd_hash (token thứ hai) */
-    p = space1 + 1;
-    while (*p == ' ') p++;
-    char *pwd_hash = p;
-    char *space2 = strchr(p, ' ');
-    if (!space2) {
-        snprintf(resp, resp_cap, "ERR|BAD_FORMAT|Thieu mat khau hoac ho ten\n");
-        return;
-    }
-    *space2 = '\0';
-
-    /* 3. Tách fullname và role:
-     * Vì fullname có thể chứa nhiều dấu cách (ví dụ: "Trần Văn An"), ta tìm dấu cách cuối cùng:
-     * từ sau dấu cách cuối cùng là role, phần ở giữa space2 và last_space là fullname.
-     */
-    p = space2 + 1;
-    while (*p == ' ') p++;
-    char *fullname = p;
-    char *last_space = strrchr(p, ' ');
-    if (!last_space || last_space == p) {
-        snprintf(resp, resp_cap, "ERR|BAD_FORMAT|Thieu vai tro (student/teacher)\n");
-        return;
-    }
-    *last_space = '\0';
-    char *role = last_space + 1;
-    while (*role == ' ') role++;
 
     /* Chuẩn hóa role về chữ thường */
     for (char *c = role; *c; c++) *c = tolower((unsigned char)*c);
 
-    /* 4. Kiểm tra tính hợp lệ */
+    /* 2. Kiểm tra tính hợp lệ */
     if (strcmp(role, "student") != 0 && strcmp(role, "teacher") != 0) {
         snprintf(resp, resp_cap, "ERR|INVALID_ROLE|Vai tro chi duoc la student hoac teacher\n");
         return;

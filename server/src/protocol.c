@@ -77,9 +77,9 @@ void protocolDispatch(ClientSession *client, const char *line, char *resp, size_
             snprintf(resp, resp_size, "ERR|INVALID_PARAMS"); 
             return;
         }
-        /* Chuyển các trường thành params mà module auth đã công bố. */
+        /* Chuyển nguyên các trường phân cách bằng '|' đồng bộ với lệnh LOGIN. */
         char params[MAX_LINE_LEN];
-        snprintf(params, sizeof(params), "%s %s %s %s", fields[1], fields[2], fields[3], fields[4]);
+        snprintf(params, sizeof(params), "%s|%s|%s|%s", fields[1], fields[2], fields[3], fields[4]);
         auth_handle_register(client, params, resp, (int)resp_size);
         return;
     }
