@@ -81,8 +81,8 @@
         \hline
         \textbf{Họ và tên} & \textbf{MSSV} & \textbf{Nhiệm vụ chính} \\ \hline
         Lương Quý Hiếu & 20235711 & Ghi log trong hệ thống, nộp bài và chấm điểm, lưu trữ thông tin bài thi + đồ thị, xử lí truyền dòng, cài đặt cơ chế vào/ra socket trên server, xem kết quả thi của các phòng thi, giao diện đồ họa, Hiển thị ảnh trong câu hỏi \\ \hline
-        Trần Minh Hiển & 20235706 & - \\ \hline
-        Nguyễn Xuân Hưng & 20235742 & - \\ \hline
+        Trần Minh Hiển & 20235706 & Đăng ký và quản lý tài khoản, Đăng nhập và quản lý phiên,  Phân loại câu hỏi theo độ khó, Tham gia chế độ Luyện tập, Kiểm soát quyền truy cập, Giao diện đồ họa \\ \hline
+        Nguyễn Xuân Hưng & 20235742 & Tạo phòng thi, Xem danh sách phòng thi, Tham gia vào phòng thi, Bắt đầu bài thi, Thay đổi phương án trả lời trước đó, Giao diện đồ họa \\ \hline
     \end{tabular}
 \end{frame}
 
@@ -337,7 +337,7 @@
         TC01 & Đăng ký / Đăng nhập nhiều tài khoản & Xác thực đúng, từ chối trùng/sai mật khẩu & Đạt \\ \hline
         TC02 & Tạo phòng thi \& vào phòng đồng thời & Nhiều Client tham gia cùng 1 phòng ổn định & Đạt \\ \hline
         TC03 & Gửi/nhận thông điệp dài qua TCP & Không lỗi dính/cắt gói, đủ dữ liệu & Đạt \\ \hline
-        TC04 & Hết giờ thi / Nộp bài đồng loạt & Server tự thu bài, chấm điểm chính xác & Đạt \\ \hline
+        TC04 & Hết giờ thi / Nộp bài đồng loạt & Server tự đóng bài làm, chấm điểm chính xác & Đạt \\ \hline
         TC05 & Client mất kết nối đột ngột & Server phát hiện, giải phóng socket, không crash & Đạt \\ \hline
     \end{tabular}
 \end{frame}
