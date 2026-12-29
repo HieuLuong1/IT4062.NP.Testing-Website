@@ -360,6 +360,7 @@ class TeacherView(QWidget):
         )
         if not path:
             return
+        # Gọi trực tiếp hàm figure 
         self.figure.savefig(path, dpi=150)
         QMessageBox.information(self, "Thành công", f"Đã lưu ảnh đồ thị tại:\n{path}")
 

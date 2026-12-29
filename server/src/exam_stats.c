@@ -135,6 +135,7 @@ void handleExportRoomDetail(sqlite3 *db, int user_id, const char *role, const ch
     size_t offset = (size_t)snprintf(resp, resp_size, "OK|ROOM_DETAIL|");
     int first = 1;
     int rowCount = 0;
+    // Đọc từng cột là thông tin của mỗi sinh viên trong phòng thi
     while(sqlite3_step(stStudent) == SQLITE_ROW){
         int sessionId = sqlite3_column_int(stStudent, 0);
         const char *sessionName = (const char *)sqlite3_column_text(stStudent, 1);
@@ -147,17 +148,22 @@ void handleExportRoomDetail(sqlite3 *db, int user_id, const char *role, const ch
         const char *submitAt = (const char *)sqlite3_column_text(stStudent, 8);
         int attemptId = sqlite3_column_int(stStudent, 9);
         int correctCount = 0;
+        if (status && strcasecmp(status, "submitted") == 0 && questionCount > 0) {
+            double rawCorrect = (score * (double)questionCount) / 10.0;
+            correctCount = (int)(rawCorrect);
+            if (correctCount < 0) correctCount = 0;
+            if (correctCount > questionCount) correctCount = questionCount;
+        }
         char ansJoined[2048] = {0};
         size_t aOff = 0;
         // Nếu đã tham gia 1 kíp thi
         if(attemptId > 0){
-            const char *sqlAns = "select aq.attempt_question_id, coalesce((select sum(is_correct) from answers where attempt_question_id = aq.attempt_question_id), 0), coalesce((select group_concat(coalesce((select char(64 + rn) from (select option_id, row_number() over (order by option_id asc) as rn from question_options where question_id = aq.question_id) where option_id = a.selected_option_id), a.answer_text), ', ') from answers a where a.attempt_question_id = aq.attempt_question_id), 'No answer') from attempt_questions aq where aq.attempt_id = ? order by aq.attempt_question_id asc;";
+            const char *sqlAns = "select aq.attempt_question_id, coalesce((select group_concat(coalesce((select char(64 + rn) from (select option_id, row_number() over (order by option_id asc) as rn from question_options where question_id = aq.question_id) where option_id = a.selected_option_id), a.answer_text), ', ') from answers a where a.attempt_question_id = aq.attempt_question_id), 'No answer') from attempt_questions aq where aq.attempt_id = ? order by aq.attempt_question_id asc;";
             sqlite3_stmt *stAns = NULL;
             if(sqlite3_prepare_v2(db, sqlAns, -1, &stAns, NULL) == SQLITE_OK){
                 sqlite3_bind_int(stAns, 1, attemptId);
                 int qIdx = 0;
                 while(sqlite3_step(stAns) == SQLITE_ROW){
-                    if(sqlite3_column_int(stAns, 1) > 0) correctCount++;
                     const char *ansTxt = (const char *)sqlite3_column_text(stAns, 2);
                     char cleanAns[512] = {0};
                     snprintf(cleanAns, sizeof(cleanAns), "%s", ansTxt ? ansTxt : "No answer");
