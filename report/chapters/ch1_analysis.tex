@@ -1,0 +1,247 @@
+\chapter{Phân tích bài toán và đặc tả yêu cầu}
+
+\section{Mô tả bài toán và các tác nhân}
+
+Hệ thống \textbf{SOICTest} được xây dựng nhằm tin học hóa quy trình tổ chức thi trắc nghiệm và luyện tập tự học cho các lớp học phần trong mạng nội bộ phòng máy. Thay vì quản lý đề thi và chấm bài rời rạc, hệ thống tập trung toàn bộ dữ liệu học liệu, thông tin phòng thi, ca thi và kết quả làm bài tại một máy chủ trung tâm. Nhờ đó, giảng viên có thể chuẩn bị ngân hàng câu hỏi theo từng môn học và chương học, tổ chức nhiều kíp thi nối tiếp với đề thi ngẫu nhiên riêng biệt cho từng thí sinh, còn sinh viên có thể tham gia thi thật hoặc luyện tập nhiều lượt ngay trên máy trạm.
+
+Để đáp ứng đúng quy trình sử dụng trong trường đại học, hệ thống phân tách rõ \textbf{ba tác nhân chính} tương ứng với ba mức quyền hạn khác nhau:
+\begin{itemize}
+  \item \textbf{Quản trị viên (Admin):} Chịu trách nhiệm kiểm soát vòng đời tài khoản người dùng trong hệ thống. Admin xem danh sách đăng ký mới, phê duyệt hoặc từ chối tài khoản sinh viên/giảng viên, khóa tài khoản vi phạm (đồng thời ngắt ngay phiên làm việc đang mở của tài khoản đó) và mở khóa khi cần thiết.
+  \item \textbf{Giảng viên:} Là người biên soạn học liệu và trực tiếp tổ chức kiểm tra. Giảng viên quản lý môn học phụ trách, xây dựng chương và câu hỏi trắc nghiệm (có thể đính kèm hình ảnh minh họa), cấu hình đề thi thật hoặc đề luyện tập, tạo phòng thi, mở/đóng/hủy ca thi, theo dõi tiến độ làm bài của thí sinh theo thời gian thực và xuất báo cáo thống kê.
+  \item \textbf{Sinh viên:} Là người tham gia dự thi và luyện tập. Sinh viên tự đăng ký tài khoản bằng email nhà trường (chờ Admin duyệt), tìm và tham gia phòng thi (hoặc nhập mã mời), thực hiện bài thi theo ca đang mở, lưu đáp án trong quá trình làm bài, nộp bài để nhận điểm ngay và xem lại chi tiết bài làm đối với các lượt luyện tập.
+\end{itemize}
+
+Ngoài ba tác nhân trên, người dùng chưa xác thực (chưa đăng nhập) chỉ được phép thực hiện thao tác đăng ký tài khoản mới hoặc đăng nhập vào hệ thống; mọi chức năng nghiệp vụ khác đều bị từ chối cho tới khi danh tính và vai trò được xác minh.
+
+\section{Mô tả nghiệp vụ hệ thống}
+
+Toàn bộ hoạt động của SOICTest xoay quanh \textbf{bốn luồng nghiệp vụ chính}, liên kết chặt chẽ với nhau từ khâu cấp tài khoản đến khi hoàn tất đánh giá kết quả:
+
+\subsection{Đăng ký, xét duyệt tài khoản và kiểm soát phiên}
+Khi người dùng mới đăng ký, họ chọn vai trò (sinh viên hoặc giảng viên) và cung cấp thông tin cá nhân kèm địa chỉ email đúng định dạng nhà trường. Tài khoản mới được khởi tạo ở trạng thái \textit{chờ duyệt} và chưa thể đăng nhập. Quản trị viên kiểm tra danh sách, có thể \textit{phê duyệt} để kích hoạt tài khoản hoặc \textit{từ chối}.
+
+Tại một thời điểm, mỗi tài khoản chỉ được phép duy trì \textbf{duy nhất một phiên đăng nhập đang hoạt động} nhằm tránh tình trạng chia sẻ tài khoản hoặc nhờ người khác làm bài hộ. Nếu quản trị viên khóa một tài khoản khi người đó đang trực tuyến, phiên làm việc hiện tại sẽ bị chấm dứt tức thì.
+
+\subsection{Quản lý môn học, chương học và ngân hàng câu hỏi}
+Ngân hàng câu hỏi được tổ chức phân cấp theo cấu trúc \textbf{Môn học $\rightarrow$ Chương học $\rightarrow$ Câu hỏi}. Mỗi giảng viên chỉ thao tác trên các môn học do mình nhận phụ trách (có thể tạo môn/chương mới hoặc nhận/bỏ phụ trách môn sẵn có). Hệ thống hỗ trợ ba dạng câu hỏi phổ biến trong các học phần kỹ thuật:
+\begin{itemize}
+  \item \textbf{Chọn một đáp án đúng} (trắc nghiệm đơn).
+  \item \textbf{Chọn nhiều đáp án đúng} (trắc nghiệm đa lựa chọn).
+  \item \textbf{Trả lời ngắn} (đối chiếu với danh sách đáp án văn bản được chấp nhận).
+\end{itemize}
+Mỗi câu hỏi được gắn một trong bốn mức độ khó (\textit{Dễ, Trung bình, Khó, Cực khó}) và có thể đính kèm một hình ảnh minh họa. Để tránh việc sửa xóa nhầm lẫn giữa nhiều giảng viên cùng giảng dạy một môn, hệ thống áp dụng quy tắc \textbf{quyền sở hữu}: giảng viên có thể xem câu hỏi chung của môn phụ trách để tạo đề, nhưng chỉ tác giả tạo câu hỏi mới được phép chỉnh sửa hoặc xóa câu hỏi đó.
+
+\subsection{Thiết kế đề thi, phòng thi và vận hành ca thi}
+Hệ thống phân biệt rạch ròi hai chế độ tổ chức đánh giá nhằm phù hợp cả nhu cầu kiểm tra nghiêm túc lẫn tự ôn tập:
+\begin{itemize}
+  \item \textbf{Chế độ Thi thật (\textit{official}):} Đề thi có giới hạn thời lượng làm bài; ca thi gắn với khung giờ mở/đóng cụ thể trong phòng thi; mỗi sinh viên chỉ được làm \textbf{một lượt duy nhất} trong một ca; toàn bộ đáp án đúng được ẩn kín trong suốt quá trình thi và cả sau khi nộp bài.
+  \item \textbf{Chế độ Luyện tập (\textit{practice}):} Đề thi không áp dụng giới hạn thời lượng và ca thi không ràng buộc lịch mở/đóng cứng (giảng viên vẫn chủ động mở, đóng hoặc hủy ca bất cứ lúc nào); sinh viên được phép luyện tập \textbf{nhiều lượt} và xem lại chi tiết đáp án đúng/sai của từng lượt sau khi nộp.
+\end{itemize}
+
+Khi tạo đề thi, giảng viên chọn môn học, chế độ đề, tổng số câu hỏi và phạm vi kiến thức (toàn bộ môn học hoặc các chương chỉ định). Tùy chọn nâng cao cho phép chỉ định số lượng câu hỏi theo từng mức độ khó và bật chế độ chia đều phần còn lại giữa các chương đã chọn. Sau đó, đề thi ở trạng thái \textit{sẵn sàng} được gắn vào một phòng thi để tạo thành các ca thi (kíp thi). Mỗi phòng thi có một mã mời riêng phục vụ sinh viên tham gia.
+
+\subsection{Tổ chức làm bài, giám sát, chấm điểm và xem lại kết quả}
+Khi ca thi được giảng viên chuyển sang trạng thái đang mở, sinh viên trong phòng có thể bắt đầu làm bài. Hệ thống sinh bộ câu hỏi ngẫu nhiên riêng cho lượt làm bài đó dựa trên tiêu chí của đề thi. Trong khi làm bài, mỗi lần thí sinh chọn hoặc nhập đáp án, kết quả được ghi nhận tức thì về máy chủ để đảm bảo an toàn nếu xảy ra sự cố mất kết nối tạm thời.
+
+Đối với giảng viên, màn hình giám sát theo dõi danh sách sinh viên đang làm bài trong kíp thi cùng số câu đã trả lời, thời gian còn lại và lần lưu gần nhất. Khi sinh viên nộp bài (hoặc khi hết giờ đối với thi thật), hệ thống tự động chấm điểm và lưu trữ kết quả để phục vụ thống kê phổ điểm theo phòng hoặc theo ca, xuất báo cáo bảng tính và lưu đồ thị. Riêng đối với phòng luyện tập, hệ thống lưu lại một \textbf{bản chụp nội dung bài làm} tại thời điểm nộp để lịch sử xem lại luôn chính xác ngay cả khi câu hỏi gốc trong ngân hàng được chỉnh sửa về sau.
+
+\section{Biểu đồ Use Case và đặc tả chức năng}
+
+Theo nguyên tắc trình bày từ tổng quát đến chi tiết, Hình~\ref{fig:usecase} thể hiện bức tranh toàn cảnh các nhóm chức năng chính của SOICTest ở mức khái quát nhất. Chi tiết các chức năng con cùng quan hệ \textit{«include»} (bắt buộc kèm theo) và \textit{«extend»} (mở rộng tùy chọn) của từng tác nhân được phân rã riêng trong các Hình~\ref{fig:uc_admin}, \ref{fig:uc_teacher} và \ref{fig:uc_student}.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\textwidth]{fig_usecase.png}
+  \caption{Sơ đồ Use Case tổng quát của hệ thống SOICTest.}
+  \label{fig:usecase}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\textwidth]{fig_uc_admin.png}
+  \caption{Phân rã Use Case cho tác nhân Quản trị viên (Admin).}
+  \label{fig:uc_admin}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.95\textwidth]{fig_uc_teacher.png}
+  \caption{Phân rã Use Case cho tác nhân Giảng viên.}
+  \label{fig:uc_teacher}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\textwidth]{fig_uc_student.png}
+  \caption{Phân rã Use Case cho tác nhân Sinh viên.}
+  \label{fig:uc_student}
+\end{figure}
+
+\subsection{Tổng hợp danh sách Use Case theo tác nhân}
+
+Bảng~\ref{tab:uc_summary} tổng hợp mã hiệu và mô tả ngắn gọn các ca sử dụng chính tương ứng với bốn sơ đồ ở trên, giúp đối chiếu thống nhất sang phần thiết kế ở Chương~2 và kiểm thử ở Chương~5.
+
+\begin{table}[htbp]
+\centering
+\caption{Danh sách tổng hợp các Use Case chính của hệ thống SOICTest.}
+\label{tab:uc_summary}
+\small
+\renewcommand{\arraystretch}{1.22}
+\begin{tabularx}{\textwidth}{|c|>{\raggedright\arraybackslash}p{3.8cm}|>{\raggedright\arraybackslash}p{2.3cm}|>{\raggedright\arraybackslash}X|}
+\hline
+\textbf{Mã} & \textbf{Tên Use Case} & \textbf{Tác nhân} & \textbf{Mục đích nghiệp vụ} \\ \hline
+UC-01 & Đăng ký / Đăng nhập / Đăng xuất & Tất cả & Tạo tài khoản mới chờ duyệt; xác thực truy cập và quản lý phiên đơn thiết bị. \\ \hline
+UC-02 & Duyệt / Từ chối / Khóa tài khoản & Quản trị viên & Kích hoạt hoặc chặn tài khoản; ngắt ngay phiên trực tuyến nếu bị khóa. \\ \hline
+UC-03 & Quản lý môn, chương \& câu hỏi & Giảng viên & Tổ chức ngân hàng học liệu phân cấp, đính kèm ảnh và bảo đảm quyền sở hữu tác giả. \\ \hline
+UC-04 & Cấu hình \& xuất bản đề thi & Giảng viên & Tạo đề thi thật hoặc luyện tập, chọn phạm vi chương và phân bổ độ khó. \\ \hline
+UC-05 & Tạo phòng \& vận hành ca thi & Giảng viên & Khởi tạo phòng thi có mã mời, gắn đề thành ca thi và điều khiển mở/đóng/hủy ca. \\ \hline
+UC-06 & Giám sát tiến độ kíp thi & Giảng viên & Theo dõi trực tuyến sinh viên đang làm bài, số câu đã lưu và thời gian còn lại. \\ \hline
+UC-07 & Thống kê \& xuất báo cáo & Giảng viên & Xem bảng điểm, biểu đồ phổ điểm, xuất tệp bảng tính CSV và lưu ảnh đồ thị PNG. \\ \hline
+UC-08 & Tham gia phòng thi & Sinh viên & Xem danh sách phòng công khai hoặc nhập mã mời để gia nhập phòng riêng tư. \\ \hline
+UC-09 & Làm bài \& lưu đáp án tức thì & Sinh viên & Bắt đầu ca thi đang mở, nhận đề ngẫu nhiên và tự động lưu đáp án theo từng thao tác. \\ \hline
+UC-10 & Nộp bài \& xem lại luyện tập & Sinh viên & Chấm điểm tự động; xem lịch sử nhiều lượt và chi tiết đáp án từ bản chụp đối với phòng luyện tập. \\ \hline
+\end{tabularx}
+\end{table}
+
+\subsection{Đặc tả chi tiết các Use Case cốt lõi}
+
+Năm bảng dưới đây đặc tả chi tiết điều kiện tiên quyết, luồng xử lý chính và các luồng ngoại lệ của những ca sử dụng trọng tâm nhất trong hệ thống.
+
+% UC-01
+\begin{table}[htbp]
+\centering
+\caption{Đặc tả Use Case UC-01: Đăng nhập và kiểm soát phiên.}
+\label{tab:uc01}
+\small
+\renewcommand{\arraystretch}{1.22}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash\bfseries}p{3.4cm}|>{\raggedright\arraybackslash}X|}
+\hline
+Tác nhân & Quản trị viên, Giảng viên, Sinh viên. \\ \hline
+Mô tả & Cho phép người dùng đã được phê duyệt xác thực vào đúng không gian làm việc theo vai trò. \\ \hline
+Tiền điều kiện & Thiết bị máy khách đã kết nối tới máy chủ; tài khoản tồn tại và ở trạng thái đã duyệt. \\ \hline
+Luồng chính &
+1. Người dùng nhập email và mật khẩu trên màn hình đăng nhập. \newline
+2. Máy khách kiểm tra dữ liệu rỗng và gửi yêu cầu xác thực lên máy chủ. \newline
+3. Máy chủ kiểm tra thông tin đăng nhập, trạng thái phê duyệt và xác nhận tài khoản chưa đăng nhập ở thiết bị khác. \newline
+4. Máy chủ cấp phiên hoạt động, trả vai trò và họ tên người dùng. \newline
+5. Giao diện chuyển sang màn hình tương ứng (Quản trị, Giảng viên hoặc Sinh viên). \\ \hline
+Luồng ngoại lệ &
+-- Sai email hoặc mật khẩu: từ chối và thông báo kiểm tra lại. \newline
+-- Tài khoản đang chờ duyệt, bị từ chối hoặc bị khóa: từ chối kèm lý do cụ thể. \newline
+-- Tài khoản đang trực tuyến trên thiết bị khác: từ chối đăng nhập trùng. \\ \hline
+Hậu điều kiện & Phiên đăng nhập duy nhất được thiết lập cho tới khi người dùng đăng xuất, mất kết nối hoặc bị Admin khóa. \\ \hline
+\end{tabularx}
+\end{table}
+
+% UC-02
+\begin{table}[htbp]
+\centering
+\caption{Đặc tả Use Case UC-02: Phê duyệt và khóa tài khoản trực tuyến.}
+\label{tab:uc02}
+\small
+\renewcommand{\arraystretch}{1.22}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash\bfseries}p{3.4cm}|>{\raggedright\arraybackslash}X|}
+\hline
+Tác nhân & Quản trị viên (Admin). \\ \hline
+Mô tả & Admin xét duyệt tài khoản đăng ký mới và khóa/mở khóa tài khoản vi phạm ngay cả khi người dùng đang trực tuyến. \\ \hline
+Tiền điều kiện & Người thực hiện đã đăng nhập bằng tài khoản có vai trò Quản trị viên. \\ \hline
+Luồng chính &
+1. Admin mở màn hình quản trị, lọc theo trạng thái (\textit{Chờ duyệt, Đã duyệt, Đã khóa, Từ chối}) hoặc tìm kiếm theo email/họ tên. \newline
+2. Với tài khoản chờ duyệt, Admin chọn \textit{Duyệt} hoặc \textit{Từ chối}. \newline
+3. Với tài khoản đang hoạt động vi phạm, Admin chọn \textit{Khóa} và xác nhận thao tác. \newline
+4. Máy chủ cập nhật trạng thái tài khoản; nếu là thao tác khóa, hệ thống ngắt ngay kết nối đang hoạt động của tài khoản đó và ghi nhận nhật ký. \newline
+5. Bảng danh sách và 4 thẻ thống kê nhanh được làm mới. \\ \hline
+Luồng ngoại lệ &
+-- Admin tự thao tác khóa trên chính tài khoản đang dùng: hệ thống chặn và cảnh báo. \newline
+-- Tài khoản không tồn tại hoặc chuyển trạng thái không hợp lệ: trả lỗi tương ứng. \\ \hline
+Hậu điều kiện & Trạng thái mới được lưu trữ bền vững; người bị khóa không thể tiếp tục thao tác hoặc đăng nhập lại. \\ \hline
+\end{tabularx}
+\end{table}
+
+% UC-03
+\begin{table}[htbp]
+\centering
+\caption{Đặc tả Use Case UC-03: Quản lý ngân hàng câu hỏi và ảnh minh họa.}
+\label{tab:uc03}
+\small
+\renewcommand{\arraystretch}{1.22}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash\bfseries}p{3.4cm}|>{\raggedright\arraybackslash}X|}
+\hline
+Tác nhân & Giảng viên. \\ \hline
+Mô tả & Giảng viên tạo, lọc, chỉnh sửa hoặc xóa câu hỏi trắc nghiệm theo môn/chương phụ trách, kèm ảnh minh họa tùy chọn. \\ \hline
+Tiền điều kiện & Đã đăng nhập vai trò Giảng viên và có ít nhất một môn học phụ trách kèm chương học. \\ \hline
+Luồng chính &
+1. Giảng viên chọn thẻ môn học (hoặc lọc thêm theo chương, dạng câu hỏi, độ khó và từ khóa). \newline
+2. Giảng viên nhấn \textit{Thêm câu hỏi}, nhập nội dung, chọn dạng bài, độ khó, phương án trả lời và đáp án đúng. \newline
+3. (Tùy chọn) Giảng viên đính kèm ảnh minh họa; máy khách tải tệp ảnh lên máy chủ trước khi lưu câu hỏi. \newline
+4. Máy chủ kiểm tra tính hợp lệ, lưu câu hỏi cùng các đáp án và làm mới bảng danh sách. \\ \hline
+Luồng ngoại lệ &
+-- Giảng viên cố sửa hoặc xóa câu hỏi do đồng nghiệp tạo: hệ thống từ chối theo quy tắc sở hữu. \newline
+-- Ảnh vượt quá dung lượng cho phép ($2$\,MB) hoặc sai định dạng: báo lỗi và hủy tải lên. \newline
+-- Thiếu đáp án đúng hoặc nội dung câu hỏi rỗng: yêu cầu bổ sung trước khi gửi. \\ \hline
+Hậu điều kiện & Câu hỏi mới sẵn sàng được sử dụng khi bốc đề cho các môn học tương ứng. \\ \hline
+\end{tabularx}
+\end{table}
+
+% UC-04
+\begin{table}[htbp]
+\centering
+\caption{Đặc tả Use Case UC-04: Cấu hình và xuất bản đề thi.}
+\label{tab:uc04}
+\small
+\renewcommand{\arraystretch}{1.22}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash\bfseries}p{3.4cm}|>{\raggedright\arraybackslash}X|}
+\hline
+Tác nhân & Giảng viên. \\ \hline
+Mô tả & Tạo đề thi ở chế độ Thi thật hoặc Luyện tập với cấu hình số lượng câu, phạm vi chương và phân bổ độ khó. \\ \hline
+Tiền điều kiện & Giảng viên đã có môn phụ trách với số lượng câu hỏi khả dụng đủ đáp ứng cấu hình đề. \\ \hline
+Luồng chính &
+1. Giảng viên chọn môn học, chế độ đề (\textit{Thi thật} hoặc \textit{Luyện tập}) và nhập tiêu đề đề thi. \newline
+2. Nhập tổng số câu hỏi (và thời lượng làm bài nếu là chế độ Thi thật). \newline
+3. Chọn phạm vi kiến thức: toàn bộ môn học hoặc chọn một/nhiều chương cụ thể. \newline
+4. (Tùy chọn) Mở rộng mục nâng cao để nhập chỉ tiêu số câu theo 4 mức độ khó và bật tùy chọn chia đều phần còn lại giữa các chương. \newline
+5. Nhấn \textit{Tạo đề thi}; máy chủ kiểm tra đủ nguồn câu hỏi trong kho và lưu đề ở trạng thái sẵn sàng hoặc bản nháp. \\ \hline
+Luồng ngoại lệ &
+-- Tổng số câu phân bổ theo độ khó vượt quá tổng số câu của đề: chặn tạo đề. \newline
+-- Kho câu hỏi trong phạm vi chương/độ khó không đủ: báo rõ số câu hiện có so với yêu cầu. \\ \hline
+Hậu điều kiện & Đề thi xuất bản có thể được chọn để gắn vào các ca thi trong phòng tương ứng. \\ \hline
+\end{tabularx}
+\end{table}
+
+% UC-09 & UC-10
+\begin{table}[htbp]
+\centering
+\caption{Đặc tả Use Case UC-09 \& UC-10: Làm bài, nộp bài và xem lại luyện tập.}
+\label{tab:uc09}
+\small
+\renewcommand{\arraystretch}{1.22}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash\bfseries}p{3.4cm}|>{\raggedright\arraybackslash}X|}
+\hline
+Tác nhân & Sinh viên. \\ \hline
+Mô tả & Thực hiện lượt làm bài trong ca thi đang mở, lưu đáp án liên tục, chấm điểm tự động và xem lại đối với phòng luyện tập. \\ \hline
+Tiền điều kiện & Sinh viên là thành viên hợp lệ của phòng thi và ca thi đang ở trạng thái mở. \\ \hline
+Luồng chính &
+1. Sinh viên mở phòng chờ và chọn vào ca thi đang diễn ra. \newline
+2. Máy chủ khởi tạo lượt làm bài mới (hoặc khôi phục lượt đang dở) và gửi bộ câu hỏi ngẫu nhiên đã ẩn đáp án đúng. \newline
+3. Trong quá trình làm bài, mỗi thay đổi phương án được gửi lưu tức thì; với bài thi thật, đồng hồ đếm ngược hiển thị theo thời hạn còn lại. \newline
+4. Sinh viên nhấn \textit{Nộp bài} (hoặc hệ thống tự nộp khi hết giờ ở chế độ thi thật). \newline
+5. Máy chủ chấm điểm tự động và trả điểm số. Nếu là phòng luyện tập, hệ thống lưu bản chụp toàn bộ câu hỏi, bài làm và đáp án đúng để sinh viên xem lại từ nút \textit{Xem lại bài} hoặc trong \textit{Lịch sử}. \\ \hline
+Luồng ngoại lệ &
+-- Đã hoàn thành lượt thi thật trong ca: không cho phép bắt đầu lượt mới. \newline
+-- Ca thi chưa mở, đã đóng hoặc đã hủy: từ chối vào làm bài. \newline
+-- Mất kết nối giữa chừng khi đang thi: khi kết nối lại trong thời hạn, bài làm và các đáp án đã lưu vẫn được khôi phục. \\ \hline
+Hậu điều kiện & Lượt làm bài được ghi nhận trạng thái đã nộp, điểm số được cập nhật vào thống kê phòng thi và (nếu là luyện tập) bản chụp xem lại được lưu cố định. \\ \hline
+\end{tabularx}
+\end{table}
+
+\section{Yêu cầu phi chức năng}
+
+Bên cạnh các chức năng nghiệp vụ nêu trên, hệ thống SOICTest cần thỏa mãn các yêu cầu chất lượng cốt lõi sau:
+\begin{itemize}
+  \item \textbf{Hiệu năng và khả năng phục vụ đồng thời:} Máy chủ có thể duy trì và xử lý đồng thời tối đa $500$ kết nối máy khách trong cùng một thời điểm với tỉ lệ lỗi $0\%$ ở kịch bản bắt đầu thi đồng loạt, độ trễ phản hồi đủ thấp để không gây cảm giác giật lag khi thí sinh thao tác.
+  \item \textbf{Tính toàn vẹn và nhất quán dữ liệu:} Các thao tác sinh đề thi, nộp bài chấm điểm hoặc cập nhật nhiều bảng liên quan phải được thực hiện trọn vẹn (thành công toàn bộ hoặc hoàn tác toàn bộ khi xảy ra lỗi), tránh phát sinh bản ghi mồ côi hoặc dữ liệu sai lệch.
+  \item \textbf{Bảo mật và công bằng thi cử:} Mật khẩu không lưu dạng văn bản thuần mà được băm trước khi truyền và lưu trữ; máy khách không truy cập trực tiếp cơ sở dữ liệu; mọi thao tác nhạy cảm đều được kiểm tra lại danh tính và vai trò ở máy chủ; tuyệt đối không gửi đáp án đúng xuống máy khách trong chế độ thi thật.
+  \item \textbf{Khả năng chịu lỗi và phục hồi:} Việc lưu đáp án tức thì giúp thí sinh giữ nguyên tiến độ khi xảy ra ngắt kết nối đột ngột trong phòng máy; các bản ghi luyện tập lịch sử không bị biến dạng khi giảng viên chỉnh sửa ngân hàng câu hỏi về sau.
+  \item \textbf{Khả năng sử dụng và hỗ trợ tiếng Việt:} Toàn bộ giao diện, thông báo lỗi, nội dung câu hỏi và dữ liệu xuất báo cáo hỗ trợ đầy đủ tiếng Việt có dấu (UTF-8), hiển thị rõ ràng không bị cắt chữ trên các độ phân giải màn hình máy tính phổ biến.
+  \item \textbf{Tính mô-đun và dễ bảo trì:} Mã nguồn máy chủ và máy khách được tách theo từng nhóm chức năng rõ ràng, giao diện tách khỏi luồng xử lý mạng để dễ kiểm thử, mở rộng và giải trình kỹ thuật.
+\end{itemize}

@@ -1,0 +1,35 @@
+\chapter{Các bài toán kỹ thuật và giải pháp nổi bật}
+
+Chương này không lặp lại danh sách tính năng hay trích đoạn mã đã trình bày ở Chương~4, mà tập trung phân tích \textbf{lý do thiết kế} và \textbf{cách giải quyết bốn bài toán kỹ thuật khó nhất} trong quá trình xây dựng SOICTest.
+
+\section{Đóng khung đa chế độ (\texttt{\textbackslash n} + \texttt{binaryMode}) trên cùng kết nối TCP}
+
+Khi thiết kế giao thức chạy trên TCP thuần, hệ thống đồng thời đối mặt hai mâu thuẫn:
+\begin{itemize}
+  \item \textbf{Dính gói / cắt gói ở dữ liệu văn bản:} Hai lệnh ngắn gửi sát nhau có thể bị hệ điều hành gom thành một lần \texttt{recv()}, trong khi bản tin đề thi JSON dài có thể bị chia thành nhiều mảnh.
+  \item \textbf{Truyền ảnh nhị phân trên kênh văn bản:} Nếu dùng trực tiếp ký tự phân cách \texttt{\textbackslash n} hoặc \texttt{|\allowbreak}, các byte ngẫu nhiên trong tệp PNG/JPEG sẽ cắt hỏng bản tin. Ngược lại, nếu mã hóa ảnh sang Base64 thì dung lượng phình thêm khoảng $33\%$ và tốn CPU mã hóa/giải mã.
+\end{itemize}
+
+\textbf{Giải pháp:} Nhóm giữ \textbf{duy nhất một kết nối TCP} cho mỗi máy khách và vận hành máy trạng thái hai chế độ ngay trong \texttt{net\_\allowbreak{}io.c} (xem Hình~\ref{fig:tcp_framing} và Hình~\ref{fig:message_formats}): mặc định tách khung theo \texttt{\textbackslash n} trên bộ đệm \texttt{recv\_\allowbreak{}buf} 64\,KB; riêng khi nhận \texttt{UPLOAD\_\allowbreak{}IMAGE} hợp lệ, máy chủ bật cờ \texttt{binaryMode = 1} với bộ đếm \texttt{binaryRemaining} chính xác bằng kích thước tệp (tối đa 2\,MB), ghi thẳng byte thô xuống đĩa rồi tự quay về chế độ văn bản. Ở chiều tải về (\texttt{GET\_\allowbreak{}IMAGE}), máy chủ xả hết \texttt{out\_\allowbreak{}buf} trước khi gửi dòng tiêu đề \texttt{OK|\allowbreak{}IMAGE|\allowbreak<size>\textbackslash n} và truyền theo khối 8\,KB, tránh hoàn toàn tình trạng dữ liệu văn bản cũ trộn lẫn vào byte ảnh.
+
+\section{Kiểm soát phiên đơn thiết bị và khóa trực tuyến không cần \textit{mutex}}
+
+Trong một hệ thống thi trực tuyến, hai tình huống nhạy cảm nhất là \textbf{một tài khoản đăng nhập song song trên hai máy} để nhờ thi hộ và \textbf{Admin khóa tài khoản khi người đó vẫn đang thao tác}. Ở mô hình đa luồng thông thường, việc duyệt danh sách phiên đang mở để chặn hoặc ngắt kết nối của một socket khác bắt buộc phải bọc khóa \textit{mutex}, rất dễ gây tranh chấp (\textit{race condition}) hoặc khóa chết (\textit{deadlock}) nếu thứ tự khóa không nhất quán với giao dịch cơ sở dữ liệu.
+
+\textbf{Giải pháp:} Nhờ sử dụng kiến trúc \textbf{\texttt{poll()} non-blocking đơn luồng} (Hình~\ref{fig:components} và Hình~\ref{fig:seq_auth}), mọi biến trạng thái trong mảng \texttt{ClientSession[MAX\_\allowbreak{}CLIENTS]} và kết nối SQLite đều thuộc quyền sở hữu độc quyền của luồng chính. Khi có \texttt{LOGIN}, máy chủ tra thẳng \texttt{client\_\allowbreak{}find\_\allowbreak{}by\_\allowbreak{}user\_\allowbreak{}id()} trên RAM để từ chối thiết bị thứ hai bằng \texttt{ERR|\allowbreak{}ALREADY\_LOGGED\_IN}. Khi Admin gọi \texttt{ADMIN\_\allowbreak{}LOCK}, hàm \texttt{client\_\allowbreak{}disconnect\_\allowbreak{}by\_\allowbreak{}user\_\allowbreak{}id()} cập nhật trạng thái \texttt{blocked} trong cơ sở dữ liệu và đóng ngay socket trực tuyến của nạn nhân mà \textbf{không cần một khóa mutex nào}, triệt tiêu hoàn toàn nguy cơ deadlock.
+
+\section{Bảo đảm tính nguyên tử khi bốc đề ngẫu nhiên 3 bước đồng loạt}
+
+Khi 500 sinh viên cùng bấm vào thi tại một thời điểm, việc tạo lượt làm bài gồm nhiều thao tác phụ thuộc lẫn nhau: chèn dòng \texttt{attempts}, chọn câu hỏi theo 4 mức độ khó, chia đều các chương còn lại, bốc bù phần dư và kiểm tra tổng số câu đã đủ chưa. Nếu thực hiện rời rạc không có giao dịch, chỉ cần kho câu hỏi thiếu 1 câu ở độ khó nào đó sẽ để lại bản ghi \texttt{attempts} mồ côi hoặc sinh ra đề thi thiếu câu.
+
+\textbf{Giải pháp:} Toàn bộ ba bước trong \texttt{pick\_\allowbreak{}questions\_\allowbreak{}for\_\allowbreak{}attempt()} (minh họa tại Hình~\ref{fig:activity_pick}) được gói gọn bên trong giao dịch \texttt{BEGIN IMMEDIATE ... COMMIT} kết hợp ràng buộc \texttt{UNIQUE(attempt\_\allowbreak{}id, question\_\allowbreak{}id)} ở bảng \texttt{attempt\_\allowbreak{}questions} và chế độ \texttt{WAL} của SQLite. Nhờ đó, dù 500 yêu cầu ghi ập tới cùng lúc, các giao dịch vẫn được tuần tự hóa êm ái (0 lỗi \texttt{SQLITE\_\allowbreak{}BUSY}, độ trễ trung bình chỉ $56{,}5$\,ms theo Hình~\ref{fig:bench} và Bảng~\ref{tab:bench_data}); nếu tổng số câu bốc được không khớp yêu cầu, toàn bộ thay đổi bị \texttt{ROLLBACK} sạch sẽ và trả về \texttt{ERR|\allowbreak{}NOT\_ENOUGH\_QUESTIONS}.
+
+\section{Bản chụp bất biến \texttt{practice\_\allowbreak{}reviews} và migration tái tạo bảng an toàn}
+
+Trong các phiên bản ban đầu, nếu sinh viên mở lại lịch sử bài luyện tập bằng cách \texttt{JOIN} trực tiếp sang bảng \texttt{questions} và \texttt{question\_\allowbreak{}options} hiện tại, mọi chỉnh sửa của giảng viên về sau (đổi nội dung, sửa đáp án đúng, xóa lựa chọn) sẽ làm \textbf{sai lệch kết quả lịch sử} đã chấm trước đó. Ngoài ra, khi bổ sung chế độ luyện tập nhiều lượt và cấu hình độ khó đề thi, SQLite \textbf{không cho phép \texttt{ALTER TABLE}} để gỡ bỏ ràng buộc \texttt{UNIQUE} cũ hay sửa ràng buộc \texttt{CHECK}.
+
+\textbf{Giải pháp:}
+\begin{itemize}
+  \item \textbf{Lưu bản chụp (snapshot) tại thời điểm nộp:} Với mọi lượt làm bài ở phòng luyện tập, máy chủ chụp trọn vẹn câu hỏi, phương án đã chọn và đáp án đúng thành một chuỗi JSON bất biến lưu trong bảng \texttt{practice\_\allowbreak{}reviews}. Khi xem lại qua \texttt{GET\_\allowbreak{}ATTEMPT\_\allowbreak{}REVIEW}, hệ thống chỉ đọc bản chụp này nên lịch sử luôn trung thực tuyệt đối. Các lượt cũ chưa có bản chụp chỉ hiển thị điểm số kèm thông báo rõ ràng.
+  \item \textbf{Migration nguyên tử khi khởi động:} Tệp \texttt{db.c} tự phát hiện lược đồ cũ, tạm tắt khóa ngoại, tạo bảng mới (\texttt{attempts\_\allowbreak{}new}, \texttt{exams\_\allowbreak{}v2}), sao chép toàn bộ dữ liệu cũ trong một giao dịch, thay thế bảng cũ và bật lại khóa ngoại. Quá trình này giúp nâng cấp an toàn mà không làm mất dữ liệu thi cử sẵn có của nhóm.
+\end{itemize}

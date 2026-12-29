@@ -1,0 +1,98 @@
+\chapter{Kiểm thử và đánh giá hiệu năng}
+
+Để xác minh cả tính đúng đắn về nghiệp vụ lẫn khả năng chịu tải thực tế của máy chủ C đa kết nối, nhóm tiến hành kiểm thử theo ba lớp: (1)~kiểm thử tích hợp tự động cho các nhóm chức năng và giao thức mạng, (2)~kiểm thử tương tác thực tế giữa nhiều máy khách qua mạng LAN, và (3)~đo đạc hiệu năng chịu tải đồng thời từ $10$ đến $500$ máy khách cùng gọi \texttt{START\_\allowbreak{}ATTEMPT}.
+
+\section{Môi trường và phương pháp kiểm thử}
+
+\begin{itemize}
+  \item \textbf{Môi trường phần mềm:} Hệ điều hành Linux, trình biên dịch \texttt{gcc} chuẩn C11 liên kết thư viện SQLite3 (chế độ \texttt{WAL} và \texttt{foreign\_\allowbreak{}keys = ON}), môi trường máy khách Python~3.12 cùng PyQt6 và Matplotlib.
+  \item \textbf{Cô lập dữ liệu thử nghiệm:} Toàn bộ các bộ kiểm thử tự động và kịch bản benchmark đều khởi chạy một tiến trình máy chủ riêng trên bản sao cơ sở dữ liệu tạm thời (\textit{temp DB}) với cổng cục bộ riêng, tuyệt đối không làm biến đổi tệp cơ sở dữ liệu chính \texttt{data/\allowbreak{}soictest.db}.
+  \item \textbf{Bộ dữ liệu chuẩn hóa:} Dữ liệu học liệu gồm 5 môn học, 20 chương và 64 câu hỏi thuộc đủ ba dạng bài và bốn mức độ khó (nạp từ \texttt{seed\_\allowbreak{}rich\_\allowbreak{}bank.sql}). Kịch bản chịu tải khởi tạo sẵn 500 tài khoản sinh viên đã duyệt (\texttt{sv.bench100} đến \texttt{sv.bench599}) đã ghi danh vào cùng một phòng thi có ca đang mở.
+\end{itemize}
+
+\section{Kiểm thử chức năng và giao thức mạng}
+
+\subsection{Kết quả bộ kiểm thử tích hợp tự động}
+
+Nhóm chạy kiểm thử tự động bằng \texttt{unittest} trên 5 bộ kiểm thử cốt lõi bao phủ các luồng xác thực, quản trị Admin, ngân hàng câu hỏi, phân bổ đề thi, chế độ luyện tập, migration cơ sở dữ liệu, tạo phòng và đóng gói luồng TCP. Toàn bộ \textbf{23/23 ca kiểm thử đều đạt (100\%)} trong tổng thời gian \textbf{1,60 giây} (Bảng~\ref{tab:unit_tests}).
+
+\begin{table}[htbp]
+\centering
+\caption{Tổng hợp kết quả 5 bộ kiểm thử tích hợp tự động (đạt 23/23 -- 100\%).}
+\label{tab:unit_tests}
+\small
+\setlength{\tabcolsep}{4.5pt}
+\renewcommand{\arraystretch}{1.18}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{4.8cm}|c|>{\raggedright\arraybackslash}X|c|}
+\hline
+\textbf{Bộ kiểm thử} & \textbf{Số ca} & \textbf{Phạm vi kiểm chứng chính} & \textbf{Kết quả} \\ \hline
+\texttt{server/\allowbreak{}tests/\allowbreak\allowbreak{}test\_\tb auth\_\tb admin\_\tb server.py} & 3 & Đăng ký, chờ duyệt, duyệt, đăng nhập chặn đa thiết bị, đăng xuất; Admin khóa tài khoản ngắt phiên online tức thì và mở khóa lại; chặn đăng ký giả vai trò \texttt{admin}. & Đạt (3/3) \\ \hline
+\texttt{server/\allowbreak{}tests/\allowbreak\allowbreak{}test\_\tb question\_\tb bank\_\tb server.py} & 2 & Liệt kê chương theo môn phụ trách; tạo, lọc, xem chi tiết, sửa, xóa đủ 3 dạng câu hỏi; chặn giảng viên sửa/xóa câu hỏi của đồng nghiệp. & Đạt (2/2) \\ \hline
+\texttt{server/\allowbreak{}tests/\allowbreak\allowbreak{}test\_\tb courses\_\tb practice\_\tb and\_\tb allocation.py} & 4 & Tạo môn/chương và nhận/bỏ phụ trách; bốc đề theo phạm vi chương, chỉ tiêu độ khó và chia đều chương; luồng luyện tập nhiều lượt và xem lại từ bản chụp \texttt{practice\_\allowbreak{}reviews} bất biến; kiểm chứng migration bảng \texttt{exams} cũ. & Đạt (4/4) \\ \hline
+\texttt{server/\allowbreak{}tests/\allowbreak\allowbreak{}test\_\tb room\_\tb server.py} & 7 & Tạo phòng thi đúng chủ sở hữu; chặn chưa đăng nhập/sinh viên/admin tạo phòng; kiểm tra lệnh không hợp lệ; kiểm chứng dính gói và cắt gói trên luồng TCP. & Đạt (7/7) \\ \hline
+\texttt{client/\allowbreak{}tests/\allowbreak\allowbreak{}test\_\tb create\_\tb room.py} & 7 & Giải mã phản hồi UTF-8 bị chia mảnh qua nhiều lần đọc socket; chặn đầu vào sai trước khi gửi; xử lý timeout, mất kết nối và giữ phần dư dòng kế tiếp trong bộ đệm client. & Đạt (7/7) \\ \hline
+\multicolumn{1}{|r|}{\textbf{Tổng cộng}} & \textbf{23} & \textbf{Bao phủ toàn bộ luồng mạng, phân quyền, nghiệp vụ và migration} & \textbf{23/23} \\ \hline
+\end{tabularx}
+\end{table}
+
+\subsection{Kiểm thử tương tác thực tế qua mạng LAN}
+
+Song song với bộ kiểm thử tự động, nhóm triển khai máy chủ trên một máy trạm Linux mở cổng TCP \texttt{9090} và kết nối đồng thời từ nhiều máy khách khác trong cùng mạng Wi-Fi/LAN để xác minh các kịch bản thực chiến (Bảng~\ref{tab:lan_tests}).
+
+\begin{table}[htbp]
+\centering
+\caption{Các kịch bản kiểm thử thực tế đa máy khách qua mạng LAN.}
+\label{tab:lan_tests}
+\renewcommand{\arraystretch}{1.20}
+\begin{tabularx}{\textwidth}{|c|>{\raggedright\arraybackslash}p{3.4cm}|>{\raggedright\arraybackslash}X|c|}
+\hline
+\textbf{STT} & \textbf{Kịch bản} & \textbf{Hành vi quan sát thực tế} & \textbf{Kết quả} \\ \hline
+1 & Nhiều SV cùng thi 1 kíp & Hai sinh viên cùng vào một ca thi thật nhận được tập câu hỏi ngẫu nhiên khác nhau; đáp án đúng bị ẩn hoàn toàn trên máy khách. & Đạt \\ \hline
+2 & Tải ảnh minh họa qua LAN & Giảng viên tải ảnh PNG ($\le 2$\,MB) từ máy khác gắn vào câu hỏi; sinh viên vào thi tải về và hiển thị rõ nét không lỗi byte. & Đạt \\ \hline
+3 & Đăng nhập trùng & Tài khoản đang trực tuyến trên máy 1 bị từ chối bằng \texttt{ERR|\allowbreak{}ALREADY\_LOGGED\_IN} khi thử đăng nhập trên máy 2. & Đạt \\ \hline
+4 & Admin khóa trực tuyến & Admin bấm khóa tài khoản đang mở ứng dụng; kết nối của tài khoản đó bị đóng ngay và không thể đăng nhập lại. & Đạt \\ \hline
+5 & Rớt mạng khi đang thi & Sinh viên chọn đáp án, đóng đột ngột ứng dụng rồi mở lại vào đúng ca; toàn bộ đề và các đáp án đã chọn được khôi phục nguyên vẹn. & Đạt \\ \hline
+6 & Chỉnh sửa ngân hàng sau luyện tập & Giảng viên sửa nội dung câu hỏi sau khi sinh viên nộp bài luyện tập; mở lại lịch sử vẫn hiển thị đúng nguyên bản từ \texttt{practice\_\allowbreak{}reviews}. & Đạt \\ \hline
+\end{tabularx}
+\end{table}
+
+\section{Đánh giá hiệu năng chịu tải đồng thời}
+
+Để đo lường giới hạn chịu tải của kiến trúc \texttt{poll()} non-blocking đơn luồng kết hợp SQLite WAL, nhóm thiết kế kịch bản áp lực nặng nhất trong thực tế phòng máy: \textbf{$n$ sinh viên cùng đăng nhập và đồng loạt gửi yêu cầu \texttt{START\_\allowbreak{}ATTEMPT}} tại cùng một thời điểm (mỗi yêu cầu kích hoạt một giao dịch \texttt{BEGIN IMMEDIATE}, chạy thuật toán bốc câu hỏi ngẫu nhiên 3 bước, chèn bản ghi vào \texttt{attempts} và \texttt{attempt\_\allowbreak{}questions}, rồi tạo và gửi trả chuỗi JSON đề thi). Thử nghiệm chạy qua 7 mức tải từ $n = 10$ đến $n = 500$ kết nối đồng thời.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.94\textwidth]{fig_bench_latency.png}
+  \caption{Độ trễ phản hồi (Avg, P95, Max) và băng thông phục vụ thực đo của máy chủ từ 10 đến 500 client đồng thời.}
+  \label{fig:bench}
+\end{figure}
+
+Bảng~\ref{tab:bench_data} ghi nhận chi tiết toàn bộ số liệu thực đo tương ứng với Hình~\ref{fig:bench}.
+
+\begin{table}[htbp]
+\centering
+\caption{Kết quả thực đo hiệu năng máy chủ SOICTest ở kịch bản đồng loạt \texttt{START\_\allowbreak{}ATTEMPT}.}
+\label{tab:bench_data}
+\small
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.20}
+\begin{tabularx}{\textwidth}{|*{8}{>{\centering\arraybackslash}X|}}
+\hline
+\textbf{Số client ($n$)} & \textbf{Thành công} & \textbf{Lỗi} & \textbf{TB (ms)} & \textbf{P95 (ms)} & \textbf{Max (ms)} & \textbf{Tổng TG (s)} & \textbf{BW (MB/s)} \\ \hline
+10  & 10  & 0 & 2,8  & 4,0   & 4,0   & 0,01 & 1,24 \\ \hline
+20  & 20  & 0 & 2,5  & 4,8   & 4,8   & 0,01 & 6,27 \\ \hline
+50  & 50  & 0 & 5,7  & 11,4  & 11,9  & 0,01 & 6,10 \\ \hline
+100 & 100 & 0 & 9,5  & 19,9  & 20,7  & 0,02 & 7,13 \\ \hline
+200 & 200 & 0 & 19,2 & 39,3  & 68,9  & 0,07 & 4,52 \\ \hline
+300 & 300 & 0 & 25,2 & 53,3  & 57,1  & 0,06 & 7,98 \\ \hline
+500 & 500 & 0 & 56,5 & 132,0 & 139,2 & 0,15 & 5,56 \\ \hline
+\end{tabularx}
+\end{table}
+
+\subsection{Phân tích kết quả thực đo}
+
+\begin{enumerate}
+  \item \textbf{Độ tin cậy tuyệt đối ở mọi mức tải:} Ở tất cả 7 mức tải cho tới $500$ kết nối đồng thời, tỉ lệ thành công đạt \textbf{100\% (0 lỗi, 0 mất gói, 0 từ chối kết nối)}. Điều này chứng minh vòng lặp \texttt{poll()} không chặn cùng hàng đợi \texttt{out\_\allowbreak{}buf} dung lượng 64\,KB mỗi kết nối vận hành ổn định, không bị rò rỉ mô tả tệp hay treo vòng lặp.
+  \item \textbf{Độ trễ tăng tuyến tính nhẹ và hoàn toàn đáp ứng trải nghiệm người dùng:} Độ trễ trung bình tăng đều từ $2{,}8$\,ms (10 client) lên $9{,}5$\,ms (100 client) và chỉ ở mức $56{,}5$\,ms tại mốc 500 client. Ngay cả ở phân vị 95 ($132{,}0$\,ms) và giá trị lớn nhất ($139{,}2$\,ms) với 500 sinh viên vào thi cùng một tích tắc, thời gian tải đề vẫn chỉ xấp xỉ $0{,}14$ giây -- người dùng gần như không cảm nhận được độ trễ.
+  \item \textbf{Băng thông và nút cổ chai:} Băng thông phục vụ đạt đỉnh \textbf{7,98\,MB/s} tại mức 300 client và duy trì \textbf{5,56\,MB/s} ở 500 client (tổng thời gian hoàn tất toàn bộ 500 lượt tạo đề chỉ mất $0{,}15$ giây). Độ trễ tăng dần theo $n$ là hành vi tự nhiên của mô hình đơn luồng tuần tự hóa các giao dịch ghi \texttt{BEGIN IMMEDIATE} trên SQLite WAL: khi hàng trăm yêu cầu ghi tới cùng lúc, chúng được xếp hàng xử lý nhanh gọn từng giao dịch một thay vì tranh chấp khóa và sinh lỗi \texttt{SQLITE\_\allowbreak{}BUSY}.
+\end{enumerate}

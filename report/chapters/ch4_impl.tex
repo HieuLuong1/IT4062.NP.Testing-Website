@@ -1,0 +1,266 @@
+\chapter{Cài đặt hệ thống và giao diện}
+
+Chương này cụ thể hóa bản thiết kế ở Chương~2 và Chương~3 thành mã nguồn thực tế, trình bày cấu trúc thư mục dự án, các trích đoạn mã nguồn tiêu biểu ở cả phía Server (C11) lẫn phía Client (Python/PyQt6 -- bao gồm lớp luồng nền \texttt{QThread Worker}), và hình ảnh giao diện hoàn chỉnh của từng vai trò.
+
+\section{Cấu trúc mã nguồn và công nghệ sử dụng}
+
+Hệ thống sử dụng hai ngăn xếp công nghệ rõ ràng: \textbf{C11, POSIX Socket, SQLite3} (biên dịch bằng \texttt{gcc} qua \texttt{Makefile}) cho máy chủ, và \textbf{Python~3.12, PyQt6, Matplotlib, python-dotenv} cho máy khách. Nhằm minh bạch hóa phạm vi thực hành môn học, Bảng~\ref{tab:tools_stack} tổng hợp phiên bản thực nghiệm đo được và phân định rõ giữa phần nhóm tự cài đặt hoàn toàn với thư viện hỗ trợ bên ngoài.
+
+\begin{table}[htbp]
+\centering
+\caption{Tổng hợp công cụ, phiên bản thực nghiệm và phân định phần tự cài đặt.}
+\label{tab:tools_stack}
+\small
+\setlength{\tabcolsep}{4.5pt}
+\renewcommand{\arraystretch}{1.20}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash\bfseries}p{2.9cm}|>{\raggedright\arraybackslash}p{2.5cm}|>{\raggedright\arraybackslash}p{2.4cm}|>{\raggedright\arraybackslash}X|}
+\hline
+\textbf{Thành phần} & \textbf{Phiên bản} & \textbf{Phân loại} & \textbf{Vai trò trong SOICTest} \\ \hline
+Hệ điều hành / \texttt{gcc} & Linux 6.8 \newline gcc 11.4.0 & Công cụ nền & Biên dịch máy chủ C11 (\texttt{-Wall -Wextra -std=c11}) qua \texttt{Makefile}. \\ \hline
+POSIX Socket / \texttt{poll()} & Chuẩn hệ điều hành & \textbf{Tự cài đặt} & Toàn bộ vòng đời socket TCP cổng \texttt{9090}, vòng lặp \texttt{poll()} không chặn, bộ đệm 64\,KB, tách dòng \texttt{\textbackslash n}, \texttt{binaryMode} và định tuyến giao thức. \\ \hline
+Python \texttt{socket} / \texttt{hashlib} & Python 3.12.13 & \textbf{Tự cài đặt} tầng giao thức & Tầng \texttt{client/\allowbreak{}network.py} tự đóng gói 4 dạng bản tin, xử lý cắt mảnh UTF-8, truyền ảnh nhị phân và băm SHA-256. \\ \hline
+SQLite3 & Header 3.24.0 \newline (Python 3.53.1) & Thư viện ngoài & CSDL quan hệ nhúng 18 bảng, chế độ WAL, khóa ngoại, giao dịch ACID và hàm JSON gốc. \\ \hline
+PyQt6 (Qt) & 6.12.1 (Qt 6.12.0) & Thư viện GUI & Xây dựng giao diện đồ họa cho 3 vai trò và luồng nền bất đồng bộ \texttt{QThread}. \\ \hline
+Matplotlib & 3.11.2 & Thư viện đồ thị & Vẽ biểu đồ phổ điểm phòng thi trong tab Thống kê và xuất ảnh PNG. \\ \hline
+\texttt{python-dotenv} & 1.2.4 & Tiện ích cấu hình & Đọc cấu hình địa chỉ/cổng máy chủ từ tệp môi trường \texttt{.env}. \\ \hline
+\end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Cấu trúc tổ chức các tệp mã nguồn chính của hệ thống SOICTest.}
+\label{tab:repo_tree}
+\small
+\renewcommand{\arraystretch}{1.18}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{4.3cm}|>{\raggedright\arraybackslash}X|}
+\hline
+\textbf{Thư mục / Tệp} & \textbf{Trách nhiệm chính} \\ \hline
+\texttt{server/\allowbreak{}include/*.h} & Khai báo hằng số (\texttt{server.h}), cấu trúc phiên \texttt{ClientSession} và nguyên mẫu hàm các module (13 tệp header gồm cả \texttt{sqlite3.h}). \\ \hline
+\texttt{server/\allowbreak{}src/\allowbreak{}main.c}, \texttt{net\_\allowbreak{}io.c}, \texttt{protocol.c}, \texttt{logger.c} & Vòng lặp sự kiện \texttt{poll()}, đệm nhập/xuất TCP \& \texttt{binaryMode}, bộ định tuyến giao thức và ghi nhật ký ra \texttt{server.log}. \\ \hline
+\texttt{server/\allowbreak{}src/\allowbreak{}auth.c}, \texttt{db.c} & Xác thực, chặn đăng nhập trùng, phân quyền Admin/kick online; kết nối SQLite WAL và migration tự động. \\ \hline
+\texttt{server/\allowbreak{}src/\allowbreak{}exam\_\tb manager.c}, \texttt{exam\_\allowbreak{}session.c} & Quản lý môn/chương, ngân hàng câu hỏi, đề thi/ca thi; khởi tạo lượt làm bài, thuật toán bốc câu 3 bước và đọc bản chụp luyện tập. \\ \hline
+\texttt{server/\allowbreak{}src/\allowbreak{}exam\_room.c}, \texttt{student\_\tb rooms.c}, \texttt{room\_\tb lobby.c}, \texttt{session\_\tb monitor.c} & Tạo phòng, tham gia bằng mã mời, phòng chờ chung, tự động đóng ca hết giờ và giám sát tiến độ kíp thi. \\ \hline
+\texttt{server/\allowbreak{}src/\allowbreak{}exam\_answers.c}, \texttt{exam\_\allowbreak{}submit.c}, \texttt{exam\_\allowbreak{}stats.c} & Lưu đáp án tức thì, tự động chấm điểm, tạo bản chụp luyện tập và tổng hợp dữ liệu thống kê phòng thi. \\ \hline
+\texttt{server/\allowbreak{}data/} & \texttt{schema.sql} (17 bảng gốc), \texttt{seed\_\allowbreak{}sample.sql} và \texttt{seed\_\allowbreak{}rich\_\allowbreak{}bank.sql} (5 môn, 20 chương, 60+ câu hỏi). \\ \hline
+\texttt{client/\allowbreak{}network.py} & Tầng giao tiếp TCP duy nhất của máy khách: băm mật khẩu SHA-256, đóng gói/giải mã 4 dạng bản tin và tải lên/xuống tệp ảnh. \\ \hline
+\texttt{client/\allowbreak{}workers/*.py} & 6 lớp \texttt{QThread} chạy nền (\texttt{admin\_\allowbreak{}worker}, \texttt{question\_\tb worker}, \texttt{create\_\tb room\_\tb worker}, \texttt{room\_\tb lobby\_\tb worker}, \texttt{stats\_\allowbreak{}worker}, \texttt{student\_\tb room\_\tb worker}). \\ \hline
+\texttt{client/\allowbreak{}ui/} & Các màn hình chính (\texttt{auth\_\allowbreak{}view}, \texttt{admin\_\allowbreak{}view}, \texttt{teacher\_\allowbreak{}view}, \texttt{student\_\allowbreak{}view}) và các component dùng chung trong \texttt{components/}. \\ \hline
+\end{tabularx}
+\end{table}
+
+\section{Cài đặt các thành phần cốt lõi phía Server (C11)}
+
+\subsection{Vòng lặp sự kiện \texttt{poll()} và kiểm soát hết giờ (\texttt{main.c})}
+
+Vòng lặp chính không tạo luồng phụ cho từng máy khách. Ở mỗi chu kỳ, máy chủ chỉ đăng ký thêm sự kiện \texttt{POLLOUT} đối với các kết nối thực sự còn dữ liệu tồn trong \texttt{out\_\allowbreak{}buf}, nhờ đó tránh hiện tượng CPU quay rỗng liên tục (\textit{busy waiting}). Mỗi giây, máy chủ gọi thêm hàm \texttt{room\_\allowbreak{}lobby\_\allowbreak{}expire\_\allowbreak{}sessions()} để tự động chuyển các ca thi thật quá giờ sang \texttt{completed}.
+
+\begin{lstlisting}[language=C, caption={Vòng lặp sự kiện \texttt{poll()} non-blocking trong \texttt{server/src/main.c}.}]
+while (1) {
+    for (int i = 0; i < MAX_CLIENTS; i++) {
+        if (g_pfds[i + 1].fd >= 0) {
+            g_pfds[i + 1].events = POLLIN;
+            if (g_clients[i].out_len > g_clients[i].out_sent)
+                g_pfds[i + 1].events |= POLLOUT;
+        }
+    }
+    int ready = poll(g_pfds, MAX_CLIENTS + 1, 5000);
+    if (ready < 0) {
+        if (errno == EINTR) continue;
+        break;
+    }
+    time_t now = time(NULL);
+    if (now != last_expiry_check) {
+        room_lobby_expire_sessions(db_get_connection());
+        last_expiry_check = now;
+    }
+    /* ... accept() ket noi moi va xu ly POLLIN / POLLOUT ... */
+}
+\end{lstlisting}
+
+\subsection{Đóng gói dòng TCP và chuyển chế độ nhị phân (\texttt{net\_\allowbreak{}io.c})}
+
+Hàm xử lý luồng nhận trong \texttt{net\_\allowbreak{}io.c} lặp trên phần dữ liệu hiện có trong \texttt{recv\_\allowbreak{}buf}. Khi \texttt{binaryMode == 0}, hàm tìm ký tự \texttt{\textbackslash n} để tách trọn vẹn một bản tin văn bản; khi \texttt{binaryMode == 1} (được kích hoạt bởi \texttt{UPLOAD\_\allowbreak{}IMAGE}), hàm ghi thẳng tối đa \texttt{binaryRemaining} byte xuống tệp ảnh trên đĩa rồi tự khôi phục chế độ văn bản khi nhận đủ dung lượng.
+
+\begin{lstlisting}[language=C, caption={Cơ chế chuyển đổi giữa chế độ văn bản và nhị phân trong \texttt{server/src/net\_io.c}.}]
+while (client->recv_len > 0) {
+    if (client->binaryMode) {
+        size_t take = (size_t)client->recv_len;
+        if (take > client->binaryRemaining) take = client->binaryRemaining;
+        fwrite(client->recv_buf, 1, take, client->bin_fp);
+        client->binaryRemaining -= take;
+        client->recv_len -= (int)take;
+        if (client->recv_len > 0)
+            memmove(client->recv_buf, client->recv_buf + take, client->recv_len);
+        if (client->binaryRemaining == 0) {
+            fclose(client->bin_fp); client->bin_fp = NULL;
+            client->binaryMode = 0;
+            snprintf(ok_msg, sizeof(ok_msg), "OK|UPLOAD_IMAGE|%s", client->imageName);
+            queueLine(client, ok_msg);
+        }
+    } else {
+        char *nl = strchr(client->recv_buf, '\n');
+        if (!nl) break; /* Chua du 1 dong, giu lai cho goi TCP tiep theo */
+        *nl = '\0';
+        client->recv_buf[strcspn(client->recv_buf, "\r")] = '\0';
+        if (client->recv_buf[0] != '\0') {
+            protocolDispatch(client, client->recv_buf, resp, sizeof(resp));
+            if (resp[0] != '\0') queueLine(client, resp);
+        }
+        int drop = (int)(nl - client->recv_buf) + 1;
+        client->recv_len -= drop;
+        if (client->recv_len > 0)
+            memmove(client->recv_buf, nl + 1, (size_t)client->recv_len);
+    }
+}
+\end{lstlisting}
+
+\subsection{Chặn đăng nhập trùng và cưỡng chế ngắt kết nối (\texttt{auth.c})}
+
+Do toàn bộ danh sách \texttt{ClientSession} nằm trên RAM của cùng một tiến trình đơn luồng, việc kiểm soát đăng nhập đơn thiết bị và khóa người dùng đang trực tuyến diễn ra tức thì và không cần khóa \textit{mutex}.
+
+\begin{lstlisting}[language=C, caption={Kiểm tra đăng nhập trùng và ngắt phiên khi Admin khóa tài khoản (\texttt{server/src/auth.c}).}]
+/* Trong xu ly LOGIN: chan thiet bi thu hai */
+ClientSession *other = client_find_by_user_id(user.user_id);
+if (other != NULL && other->fd != client->fd) {
+    snprintf(resp, resp_cap,
+        "ERR|ALREADY_LOGGED_IN|Tai khoan nay dang duoc dang nhap o thiet bi khac\n");
+    return;
+}
+
+/* Trong xu ly ADMIN_LOCK: cap nhat DB va ngat ket noi ngay lap tuc */
+} else if (strcmp(cmd, "ADMIN_LOCK") == 0) {
+    db_user_update_status(target_id, "blocked");
+    client_disconnect_by_user_id(target_id, "Tai khoan cua ban da bi Admin khoa");
+    snprintf(resp, resp_cap, "OK|USER_LOCKED|%d|Da khoa tai khoan nguoi dung", target_id);
+}
+\end{lstlisting}
+
+\subsection{Thuật toán bốc câu hỏi ngẫu nhiên 3 bước (\texttt{exam\_\allowbreak{}session.c})}
+
+Đoạn mã dưới đây hiện thực trực tiếp biểu đồ hoạt động Hình~\ref{fig:activity_pick} ở Chương~2, đảm bảo cả ba yêu cầu: ưu tiên ma trận độ khó, chia đều giữa các chương (tùy chọn) và bốc bù đủ số lượng câu của đề.
+
+\begin{lstlisting}[language=C, caption={Hàm \texttt{pick\_questions\_for\_attempt()} trong \texttt{server/src/exam\_session.c}.}]
+static int pick_questions_for_attempt(sqlite3 *db, sqlite3_int64 attempt_id, int course_id,
+                                      const char *chapter_ids, int q_count, int easy, int medium,
+                                      int hard, int very_hard, int balance_chapters) {
+    /* Buoc 1: Uu tien chi tieu 4 muc do kho */
+    const char *diffs[4] = {"easy", "medium", "hard", "very_hard"};
+    int reqs[4] = {easy, medium, hard, very_hard};
+    for (int i = 0; i < 4; i++)
+        if (reqs[i] > 0 &&
+            insert_random_questions(db, attempt_id, course_id, chapter_ids, diffs[i], 0, reqs[i]) != 0)
+            return -1;
+
+    int rem = q_count - count_attempt_questions(db, attempt_id);
+    /* Buoc 2: Chia deu theo chuong neu GV bat balance_chapters */
+    if (rem > 0 && balance_chapters == 1) {
+        if (pick_balanced_by_chapters(db, attempt_id, course_id, chapter_ids, rem) != 0) return -1;
+        rem = q_count - count_attempt_questions(db, attempt_id);
+    }
+    /* Buoc 3: Boc bu ngau nhien phan con thieu */
+    if (rem > 0 && insert_random_questions(db, attempt_id, course_id, chapter_ids, "", 0, rem) != 0)
+        return -1;
+    return count_attempt_questions(db, attempt_id) == q_count ? 0 : -1;
+}
+\end{lstlisting}
+
+\section{Cài đặt cơ chế bất đồng bộ phía Client (\texttt{QThread Worker})}
+
+Trong PyQt6, mọi thao tác cập nhật widget chỉ được phép thực hiện trên \textbf{luồng giao diện chính} (\textit{GUI thread}). Nếu gọi trực tiếp hàm mạng TCP (có thể chờ vài trăm mili-giây hoặc vài giây khi truyền ảnh) ngay trong hàm bắt sự kiện nút bấm, toàn bộ cửa sổ sẽ bị đơ cứng.
+
+Để giải quyết triệt để, nhóm tách tầng \texttt{client/\allowbreak{}workers/} gồm các lớp kế thừa \texttt{QThread}. Đoạn mã dưới đây minh họa lớp \texttt{QuestionBankWorker} -- mẫu thiết kế tiêu biểu đang được dùng lại cho toàn bộ các tác vụ mạng phía giảng viên:
+
+\begin{lstlisting}[language=Python, caption={Lớp luồng nền \texttt{QuestionBankWorker} trong \texttt{client/workers/question\_worker.py}.}]
+class QuestionBankWorker(QThread):
+    completed = pyqtSignal(dict)  # Tin hieu gui ket qua ve luong UI chinh
+
+    def __init__(self, fn, *args, parent=None):
+        super().__init__(parent)
+        self.fn = fn       # Ham cua NetworkClient (vd: self.network.list_questions)
+        self.args = args   # Tham so da doc san tu widget o luong UI chinh
+
+    def run(self):
+        try:
+            result = self.fn(*self.args)
+        except Exception as e:
+            result = {"success": False, "message": f"Loi: {type(e).__name__}: {e}"}
+        self.completed.emit(result)  # Qt tu chuyen an toan ve event loop cua UI
+\end{lstlisting}
+
+Luồng hoạt động diễn ra theo bốn bước gọn gàng: (1)~Giao diện đọc sẵn giá trị từ ô nhập/dropdown ở luồng chính rồi tạo đối tượng Worker truyền hàm mục tiêu và tham số; (2)~Gọi \texttt{worker.start()} để phương thức \texttt{run()} chạy ở luồng phụ; (3)~Khi có phản hồi từ Server (hoặc ngoại lệ mạng), Worker phát tín hiệu \texttt{completed.emit(result)}; (4)~Qt tự động đưa hàm slot nhận kết quả trở lại luồng giao diện chính để cập nhật bảng biểu an toàn. Toàn bộ 6 tệp Worker trong dự án (\texttt{admin\_\allowbreak{}worker}, \texttt{create\_\tb room\_\tb worker}, \texttt{question\_\tb worker}, \texttt{room\_\tb lobby\_\tb worker}, \texttt{stats\_\allowbreak{}worker}, \texttt{student\_\tb room\_\tb worker}) đều tuân theo cùng nguyên tắc này.
+
+\section{Giao diện người dùng theo vai trò}
+
+Giao diện đồ họa PyQt6 được thiết kế đồng bộ theo bảng màu xanh navy trầm và nền xám sáng dễ đọc, hạn chế tối đa lỗi tràn/cắt chữ trên nhiều độ phân giải. Các ảnh dưới đây được chụp trực tiếp từ ứng dụng thực tế với dữ liệu mẫu đọc từ \texttt{data/\allowbreak{}soictest.db}.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{subfigure}[b]{0.46\textwidth}
+    \includegraphics[width=\textwidth]{ui_auth.png}
+    \caption{Màn hình Đăng nhập}
+  \end{subfigure}\hfill
+  \begin{subfigure}[b]{0.52\textwidth}
+    \includegraphics[width=\textwidth]{ui_admin.png}
+    \caption{Quản trị tài khoản (Admin)}
+  \end{subfigure}
+  \caption{Giao diện Xác thực và Quản trị tài khoản.}
+  \label{fig:ui_auth_admin}
+\end{figure}
+
+Hình~\ref{fig:ui_auth_admin}(a) là cổng truy cập chung hỗ trợ chuyển nhanh giữa Đăng nhập và Đăng ký theo vai trò (ràng buộc định dạng email nhà trường). Hình~\ref{fig:ui_auth_admin}(b) cung cấp cho Admin 4 thẻ thống kê nhanh, bộ lọc theo trạng thái (\textit{Chờ duyệt, Đã duyệt, Đã khóa, Từ chối}), thanh tìm kiếm và các nút thao tác trực tiếp trên từng dòng tài khoản.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.95\textwidth]{ui_question_bank.png}
+  \caption{Giao diện Ngân hàng câu hỏi theo thẻ môn học và dãy lọc chương (Giảng viên).}
+  \label{fig:ui_qb}
+\end{figure}
+
+Trên Hình~\ref{fig:ui_qb}, giảng viên quan sát ngay toàn bộ các môn học dưới dạng thẻ (kèm số chương và số câu), bấm chọn một môn sẽ hiện dãy nhãn lọc theo từng chương cùng bộ lọc dạng câu, độ khó và từ khóa. Các nút \textit{Sửa}/\textit{Xóa} tự động vô hiệu hóa đối với câu hỏi của đồng nghiệp để phản ánh rõ quy tắc sở hữu tác giả.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.95\textwidth]{ui_exam_session.png}
+  \caption{Giao diện Tạo đề thi với tùy chọn phân bổ độ khó và chia đều chương (Giảng viên).}
+  \label{fig:ui_exam}
+\end{figure}
+
+Hình~\ref{fig:ui_exam} trình bày quy trình 2 bước (\textit{Quản lý Đề thi} và \textit{Quản lý \& Mở Ca thi}). Mục nâng cao cho phép mở rộng hoặc thu gọn để giữ biểu mẫu gọn gàng khi tạo đề nhanh; ở chế độ \textit{Luyện tập}, trường thời lượng và lịch mở/đóng được tự động ẩn đi và thay bằng nhãn \textit{Không giới hạn}.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{subfigure}[b]{0.46\textwidth}
+    \includegraphics[width=\textwidth]{ui_practice_review.png}
+    \caption{Xem lại bài luyện tập từ bản chụp}
+  \end{subfigure}\hfill
+  \begin{subfigure}[b]{0.52\textwidth}
+    \includegraphics[width=\textwidth]{ui_stats.png}
+    \caption{Thống kê và phổ điểm (Giảng viên)}
+  \end{subfigure}
+  \caption{Giao diện Xem lại bài luyện tập và Thống kê kết quả.}
+  \label{fig:ui_review_stats}
+\end{figure}
+
+Hình~\ref{fig:ui_review_stats}(a) minh họa hộp thoại xem lại bài luyện tập đọc từ bảng \texttt{practice\_\allowbreak{}reviews} cho cả ba dạng câu (chọn 1 đáp án, chọn nhiều đáp án phân biệt rõ \textit{bạn đã chọn đúng} / \textit{bỏ sót} / \textit{chọn sai}, và trả lời ngắn). Hình~\ref{fig:ui_review_stats}(b) hiển thị bảng điểm theo phòng hoặc từng ca thi đi kèm biểu đồ phổ điểm Matplotlib và hai nút xuất \texttt{CSV} / lưu ảnh đồ thị \texttt{PNG}.
+
+\section{Tổng hợp nhiệm vụ theo từng thành viên}
+
+Ba tiểu mục dưới đây tóm gọn đúng theo danh sách phân công của Nhóm 5 (tách riêng nhiệm vụ chính và phần nâng cao để thuận tiện chấm điểm và đối chiếu với Bảng~\ref{tab:rubric_map} tại Phụ lục~A).
+
+\subsection{Lương Quý Hiếu (20235711)}
+\begin{itemize}
+  \item \textbf{Nhiệm vụ chính:} Ghi log trong hệ thống (\texttt{logger.c}); Nộp bài và chấm điểm (\texttt{SUBMIT\_\allowbreak{}EXAM}); Lưu trữ thông tin bài thi + đồ thị (\texttt{exam\_\allowbreak{}stats.c}, tab Thống kê); Xử lí truyền dòng (\texttt{net\_\allowbreak{}io.c}, \texttt{protocol.c}); Cài đặt cơ chế vào/ra socket trên server (\texttt{main.c} -- \texttt{poll()}, \texttt{SO\_\allowbreak{}REUSEADDR}, \texttt{O\_\allowbreak{}NONBLOCK}, timeout, 600 kết nối); Xem kết quả thi của các phòng thi; Giao diện đồ họa (tab Thống kê \& xuất CSV/PNG).
+  \item \textbf{Nâng cao:} Chức năng bổ sung ảnh trong câu hỏi (\texttt{binaryMode}, \texttt{UPLOAD\_\allowbreak{}IMAGE} / \texttt{GET\_\allowbreak{}IMAGE} tối đa 2\,MB).
+\end{itemize}
+
+\subsection{Trần Minh Hiển (20235706)}
+\begin{itemize}
+  \item \textbf{Nhiệm vụ chính:} Đăng ký và quản lý tài khoản (\texttt{auth.c}, \texttt{auth\_\allowbreak{}view.py}, \texttt{admin\_\allowbreak{}view.py}); Đăng nhập và quản lý phiên (chặn đa thiết bị); Kiểm soát quyền truy cập (Admin/GV/tác giả, kick online); Quản lý ngân hàng câu hỏi và Phân loại câu hỏi theo độ khó (\texttt{exam\_\allowbreak{}manager.c}, \texttt{question\_\allowbreak{}bank\_\allowbreak{}panel.py}); Tham gia chế độ Luyện tập (\texttt{exam\_\allowbreak{}session.c}, \texttt{exam\_\allowbreak{}session\_\allowbreak{}panel.py}); Giao diện đồ họa (xác thực, quản trị, ngân hàng đề \& ca thi).
+  \item \textbf{Nâng cao:} Chọn phạm vi chương, ma trận độ khó \& chia đều chương; thuật toán bốc đề 3 bước trong transaction; thống nhất xem lại bài luyện tập từ bản chụp \texttt{practice\_\allowbreak{}reviews}; migration CSDL (\texttt{db.c}) và bộ dữ liệu mẫu học thuật.
+\end{itemize}
+
+\subsection{Nguyễn Xuân Hưng (20235742)}
+\begin{itemize}
+  \item \textbf{Nhiệm vụ chính:} Tạo phòng thi (\texttt{exam\_\allowbreak{}room.c}, \texttt{room\_\allowbreak{}form.py}); Xem danh sách phòng thi (\texttt{student\_\allowbreak{}rooms.c}, \texttt{room\_\allowbreak{}list.py}); Tham gia vào phòng thi (\texttt{join\_\allowbreak{}room\_\allowbreak{}dialog.py}); Bắt đầu bài thi (\texttt{room\_\allowbreak{}lobby.c}, \texttt{session\_\allowbreak{}questions.py}); Thay đổi phương án trả lời trước đó (\texttt{exam\_\allowbreak{}answers.c}); Giao diện đồ họa (phòng thi, phòng chờ, làm bài).
+  \item \textbf{Nâng cao:} Giám sát tiến độ kíp thi trực tuyến (\texttt{session\_\allowbreak{}monitor.c}); tự động đóng ca thi thật hết giờ (\texttt{room\_\allowbreak{}lobby\_\allowbreak{}expire\_\allowbreak{}sessions()}); lịch sử luyện tập phân trang và đồng bộ giao diện phòng chờ.
+\end{itemize}

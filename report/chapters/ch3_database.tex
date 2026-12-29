@@ -1,0 +1,112 @@
+\chapter{Thiết kế cơ sở dữ liệu}
+
+Cơ sở dữ liệu của hệ thống SOICTest sử dụng \textbf{SQLite3} -- hệ quản trị cơ sở dữ liệu quan hệ nhúng gọn nhẹ, hỗ trợ đầy đủ khóa ngoại, ràng buộc toàn vẹn, giao dịch ACID và hàm tạo chuỗi JSON gốc (\texttt{json\_\allowbreak{}object}, \texttt{json\_\allowbreak{}group\_\allowbreak{}array}). Lược đồ bao gồm \textbf{17 bảng cốt lõi} khai báo trong \texttt{server/\allowbreak{}data/\allowbreak{}schema.sql} và \textbf{1 bảng mở rộng \texttt{practice\_\allowbreak{}reviews}} được bổ sung tự động thông qua cơ chế migration khi khởi động máy chủ (tổng cộng \textbf{18 bảng}).
+
+\section{Sơ đồ quan hệ thực thể (ERD)}
+
+Hình~\ref{fig:erd} trình bày toàn bộ 18 bảng dữ liệu được phân thành bốn cụm nghiệp vụ rõ ràng để thuận tiện tra cứu và mở rộng: (A)~Tài khoản \& Phân quyền, (B)~Môn học, Ngân hàng câu hỏi \& Đề thi, (C)~Phòng thi, Ca thi \& Ghi danh, và (D)~Lượt làm bài, Đáp án \& Bản chụp luyện tập.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.94\textwidth]{fig_erd.png}
+  \caption{Sơ đồ quan hệ thực thể (ERD) đầy đủ của hệ thống SOICTest (17 bảng gốc + \texttt{practice\_\allowbreak{}reviews}).}
+  \label{fig:erd}
+\end{figure}
+
+\section{Từ điển dữ liệu các bảng}
+
+Bốn bảng tổng hợp dưới đây mô tả chi tiết khóa chính, khóa ngoại, các cột quan trọng và vai trò của từng bảng tương ứng với bốn cụm trên sơ đồ ERD.
+
+\subsection{Cụm A: Tài khoản và phân quyền}
+
+\begin{table}[htbp]
+\centering
+\caption{Các bảng thuộc cụm Tài khoản và Phân quyền.}
+\label{tab:db_auth}
+\small
+\renewcommand{\arraystretch}{1.20}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{2.5cm}|>{\raggedright\arraybackslash}p{5.5cm}|>{\raggedright\arraybackslash}X|}
+\hline
+\textbf{Tên bảng} & \textbf{Các cột chính \& ràng buộc} & \textbf{Vai trò} \\ \hline
+\texttt{users} & \texttt{user\_\allowbreak{}id} (PK), \texttt{username} (UNIQUE), \texttt{password\_\allowbreak{}hash}, \texttt{fullname}, \texttt{role} (\texttt{admin}/\texttt{teacher}/\texttt{student}), \texttt{status} (\texttt{pending}/\texttt{approved}/\texttt{rejected}/\texttt{blocked}), \texttt{created\_\allowbreak{}at} & Bảng gốc lưu danh tính, mật khẩu băm SHA-256, vai trò và trạng thái xét duyệt tài khoản. \\ \hline
+\texttt{teachers} & \texttt{teacher\_\allowbreak{}id} (PK, FK $\rightarrow$ \texttt{users} CASCADE), \texttt{school}, \texttt{major} & Thông tin hồ sơ mở rộng riêng cho giảng viên. \\ \hline
+\texttt{students} & \texttt{student\_\allowbreak{}id} (PK, FK $\rightarrow$ \texttt{users} CASCADE), \texttt{school}, \texttt{major} & Thông tin hồ sơ mở rộng riêng cho sinh viên. \\ \hline
+\end{tabularx}
+\end{table}
+
+\subsection{Cụm B: Môn học, ngân hàng câu hỏi và đề thi}
+
+\begin{table}[htbp]
+\centering
+\caption{Các bảng thuộc cụm Môn học, Ngân hàng câu hỏi và Đề thi.}
+\label{tab:db_bank}
+\small
+\renewcommand{\arraystretch}{1.20}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{3.4cm}|>{\raggedright\arraybackslash}p{5.5cm}|>{\raggedright\arraybackslash}X|}
+\hline
+\textbf{Tên bảng} & \textbf{Các cột chính \& ràng buộc} & \textbf{Vai trò} \\ \hline
+\texttt{courses} & \texttt{course\_\allowbreak{}id} (PK), \texttt{course\_\allowbreak{}name} (UNIQUE) & Danh mục môn học trong hệ thống. \\ \hline
+\texttt{teacher\_\allowbreak{}courses} & \texttt{(teacher\_\allowbreak{}id, course\_\allowbreak{}id)} (PK kép, FK CASCADE) & Quan hệ nhiều--nhiều xác định môn học từng giảng viên phụ trách. \\ \hline
+\texttt{chapters} & \texttt{chapter\_\allowbreak{}id} (PK), \texttt{course\_\allowbreak{}id} (FK CASCADE), \texttt{title} & Các chương học trực thuộc từng môn học. \\ \hline
+\texttt{questions} & \texttt{question\_\allowbreak{}id} (PK), \texttt{chapter\_\allowbreak{}id} (FK CASCADE), \texttt{created\_\allowbreak{}by} (FK $\rightarrow$ \texttt{teachers} RESTRICT), \texttt{content}, \texttt{image\_\allowbreak{}name}, \texttt{question\_\allowbreak{}type}, \texttt{difficulty}, \texttt{created\_\allowbreak{}at} & Nội dung câu hỏi thuộc 3 dạng (\texttt{single\_\allowbreak{}choice}, \texttt{multiple\_\allowbreak{}choice}, \texttt{short\_\allowbreak{}answer}) và 4 độ khó (\texttt{easy}--\texttt{very\_\allowbreak{}hard}); lưu tên tệp ảnh minh họa nếu có. \\ \hline
+\texttt{question\_\allowbreak{}options} & \texttt{option\_\allowbreak{}id} (PK), \texttt{question\_\allowbreak{}id} (FK CASCADE), \texttt{content}, \texttt{is\_\allowbreak{}correct} (0/1) & Các phương án lựa chọn của câu hỏi trắc nghiệm đơn/đa lựa chọn. \\ \hline
+\texttt{question\_short\_\allowbreak{}answers} & \texttt{short\_\allowbreak{}ans\_\allowbreak{}id} (PK), \texttt{question\_\allowbreak{}id} (FK CASCADE), \texttt{answer\_\allowbreak{}text} & Danh sách đáp án văn bản được chấp nhận cho câu trả lời ngắn. \\ \hline
+\texttt{exams} & \texttt{exam\_\allowbreak{}id} (PK), \texttt{course\_\allowbreak{}id}, \texttt{created\_\allowbreak{}by} (RESTRICT), \texttt{title}, \texttt{duration\_\allowbreak{}minute} ($\ge 0$), \texttt{question\_\allowbreak{}count}, \texttt{status}, \texttt{mode} (\texttt{official}/\texttt{practice}), \texttt{chapter\_\allowbreak{}ids}, \texttt{easy/\allowbreak\tb medium/\allowbreak\tb hard/\allowbreak\tb very\_\allowbreak{}hard\_\allowbreak{}count}, \texttt{balance\_\allowbreak{}chapters} & Cấu hình đề thi: chế độ thi thật/luyện tập, phạm vi chương và ma trận số câu theo độ khó/chia đều chương. \\ \hline
+\end{tabularx}
+\end{table}
+
+\subsection{Cụm C: Phòng thi, ca thi và ghi danh}
+
+\begin{table}[htbp]
+\centering
+\caption{Các bảng thuộc cụm Phòng thi, Ca thi và Ghi danh.}
+\label{tab:db_rooms}
+\small
+\renewcommand{\arraystretch}{1.20}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{2.9cm}|>{\raggedright\arraybackslash}p{5.5cm}|>{\raggedright\arraybackslash}X|}
+\hline
+\textbf{Tên bảng} & \textbf{Các cột chính \& ràng buộc} & \textbf{Vai trò} \\ \hline
+\texttt{exam\_\allowbreak{}rooms} & \texttt{room\_\allowbreak{}id} (PK), \texttt{room\_\allowbreak{}code} (UNIQUE), \texttt{room\_\allowbreak{}name}, \texttt{type} (\texttt{official}/\texttt{practice}), \texttt{visibility} (\texttt{public}/\texttt{private}), \texttt{managed\_\allowbreak{}by} (RESTRICT) & Thông tin phòng thi/luyện tập kèm mã mời duy nhất và giảng viên quản lý. \\ \hline
+\texttt{room\_\allowbreak{}students} & \texttt{(room\_\allowbreak{}id, student\_\allowbreak{}id)} (PK kép, FK CASCADE), \texttt{status} (\texttt{active}/\texttt{banned}) & Danh sách sinh viên đã tham gia phòng thi và trạng thái cấm thi nếu vi phạm. \\ \hline
+\texttt{sessions} & \texttt{session\_\allowbreak{}id} (PK), \texttt{room\_\allowbreak{}id} (CASCADE), \texttt{exam\_\allowbreak{}id} (RESTRICT), \texttt{session\_\allowbreak{}name}, \texttt{start\_\allowbreak{}time}, \texttt{end\_\allowbreak{}time}, \texttt{status} & Các kíp/ca thi gắn một đề thi cụ thể vào một phòng thi; lưu trạng thái vòng đời. \\ \hline
+\texttt{special\_\allowbreak{}events} & \texttt{event\_\allowbreak{}id} (PK), \texttt{session\_\allowbreak{}id}, \texttt{attempt\_\allowbreak{}id} (CASCADE), \texttt{title}, \texttt{details}, \texttt{time} & Ghi nhận các sự kiện bất thường hoặc mốc thời gian đặc biệt trong kíp thi. \\ \hline
+\end{tabularx}
+\end{table}
+
+\subsection{Cụm D: Lượt làm bài, đáp án và bản chụp luyện tập}
+
+\begin{table}[htbp]
+\centering
+\caption{Các bảng thuộc cụm Lượt làm bài, Đáp án và Bản chụp luyện tập.}
+\label{tab:db_attempts}
+\small
+\renewcommand{\arraystretch}{1.20}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{3.2cm}|>{\raggedright\arraybackslash}p{5.4cm}|>{\raggedright\arraybackslash}X|}
+\hline
+\textbf{Tên bảng} & \textbf{Các cột chính \& ràng buộc} & \textbf{Vai trò} \\ \hline
+\texttt{attempts} & \texttt{attempt\_\allowbreak{}id} (PK), \texttt{session\_\allowbreak{}id} (CASCADE), \texttt{student\_\allowbreak{}id} (RESTRICT), \texttt{start\_\allowbreak{}at}, \texttt{submit\_\allowbreak{}at}, \texttt{score}, \texttt{violation\_\allowbreak{}count}, \texttt{status} & Đại diện cho một lượt làm bài của sinh viên (thi thật: tối đa 1 lượt/SV/ca; luyện tập: nhiều lượt). \\ \hline
+\texttt{attempt\_\allowbreak{}questions} & \texttt{attempt\_\allowbreak{}question\_\allowbreak{}id} (PK), \texttt{attempt\_\allowbreak{}id} (CASCADE), \texttt{question\_\allowbreak{}id} (RESTRICT), \texttt{UNIQUE(attempt\_\allowbreak{}id, question\_\allowbreak{}id)} & Tập câu hỏi ngẫu nhiên riêng đã bốc cho từng lượt thi; ràng buộc \texttt{UNIQUE} chống lặp câu trong cùng đề. \\ \hline
+\texttt{answers} & \texttt{answer\_\allowbreak{}id} (PK), \texttt{attempt\_\allowbreak{}question\_\allowbreak{}id} (CASCADE), \texttt{selected\_\allowbreak{}option\_\allowbreak{}id} (SET NULL), \texttt{answer\_\allowbreak{}text}, \texttt{is\_\allowbreak{}correct}, \texttt{score}, \texttt{updated\_\allowbreak{}at} & Lưu đáp án thí sinh chọn hoặc nhập tức thì kèm kết quả chấm và thời điểm cập nhật gần nhất. \\ \hline
+\texttt{practice\_\allowbreak{}reviews} \newline \small(\textit{migration}) & \texttt{attempt\_\allowbreak{}id} (PK, FK $\rightarrow$ \texttt{attempts} CASCADE), \texttt{payload} (JSON TEXT) & Bản chụp bất biến câu hỏi, phương án đã chọn và đáp án đúng tại thời điểm nộp bài luyện tập. \\ \hline
+\end{tabularx}
+\end{table}
+
+\section{Ràng buộc toàn vẹn và cơ chế vận hành SQLite}
+
+\begin{itemize}
+  \item \textbf{Chế độ khóa ngoại nghiêm ngặt:} Khi mở kết nối trong \texttt{db.c}, máy chủ luôn kích hoạt \texttt{PRAGMA foreign\_\allowbreak{}keys = ON;}. Các hành động xóa được chọn có chủ đích: \texttt{ON DELETE CASCADE} cho dữ liệu phụ thuộc chặt (như đáp án của câu hỏi, phương án của lượt thi), và \texttt{ON DELETE RESTRICT} cho dữ liệu lịch sử (như không cho xóa câu hỏi đã từng xuất hiện trong \texttt{attempt\_\allowbreak{}questions}, không cho xóa đề đang gắn vào \texttt{sessions}).
+  \item \textbf{Chế độ Write-Ahead Logging (WAL):} Cấu hình \texttt{PRAGMA journal\_\allowbreak{}mode = WAL;} giúp ghi dữ liệu theo nhật ký nối tiếp, tăng độ an toàn trước sự cố mất điện đột ngột và cải thiện tốc độ ghi khi hàng trăm lượt \texttt{START\_\allowbreak{}ATTEMPT} hoặc \texttt{SAVE\_\allowbreak{}ANSWER} diễn ra liên tiếp.
+  \item \textbf{Chống SQL Injection:} Toàn bộ truy vấn nhận dữ liệu từ người dùng đều dùng \textit{prepared statement} (\texttt{sqlite3\_\allowbreak{}prepare\_\allowbreak{}v2} + \texttt{sqlite3\_\allowbreak{}bind\_\allowbreak{}*}), tuyệt đối không ghép chuỗi SQL trực tiếp từ tham số mạng.
+  \item \textbf{Thiết kế bản chụp \texttt{practice\_\allowbreak{}reviews}:} Việc lưu riêng nội dung JSON đã chốt tại thời điểm nộp giúp lịch sử luyện tập không bao giờ bị biến dạng nếu giảng viên chỉnh sửa đề mục, đổi đáp án đúng hoặc xóa lựa chọn trong ngân hàng câu hỏi về sau. Các lượt cũ chưa có bản chụp vẫn hiển thị điểm số kèm thông báo rõ ràng thay vì đọc sai dữ liệu hiện tại.
+\end{itemize}
+
+\section{Chiến lược migration nâng cấp lược đồ an toàn}
+
+Trong quá trình phát triển, nhóm bổ sung thêm các yêu cầu mới như cho phép sinh viên luyện tập nhiều lượt trên cùng một ca và cấu hình đề thi theo chế độ \texttt{practice}, phạm vi chương, ma trận độ khó. Do SQLite \textbf{không hỗ trợ lệnh \texttt{ALTER TABLE} để sửa ràng buộc \texttt{CHECK} hoặc gỡ bỏ ràng buộc \texttt{UNIQUE}} có sẵn trên bảng cũ, tệp \texttt{server/\allowbreak{}src/\allowbreak{}db.c} cài đặt quy trình migration tự động và nguyên tử mỗi khi máy chủ khởi động:
+\begin{enumerate}
+  \item Tạm tắt kiểm tra khóa ngoại (\texttt{PRAGMA foreign\_\allowbreak{}keys = OFF}).
+  \item Khởi tạo bảng mới (\texttt{attempts\_\allowbreak{}new} gỡ giới hạn 1 lượt duy nhất để hỗ trợ luyện tập nhiều lượt; \texttt{exams\_\allowbreak{}v2} bổ sung cột \texttt{mode}, \texttt{chapter\_\allowbreak{}ids}, các cột đếm độ khó và \texttt{balance\_\allowbreak{}chapters}).
+  \item Sao chép nguyên vẹn toàn bộ dữ liệu cũ sang bảng mới bên trong một giao dịch, xóa bảng cũ và đổi tên bảng mới.
+  \item Đảm bảo bảng \texttt{practice\_\allowbreak{}reviews} tồn tại bằng \texttt{CREATE TABLE IF NOT EXISTS}, sau đó bật lại \texttt{PRAGMA foreign\_\allowbreak{}keys = ON}.
+\end{enumerate}
+Nhờ đó, dữ liệu thi cử cũ của nhóm được bảo toàn nguyên vẹn mà không yêu cầu quản trị viên phải xóa tạo lại cơ sở dữ liệu thủ công.

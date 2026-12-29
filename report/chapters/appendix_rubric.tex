@@ -1,0 +1,66 @@
+\appendix
+\chapter{Bảng đối chiếu tiêu chí và hướng dẫn vận hành}
+
+\section{Bảng ánh xạ tiêu chí học phần IT4062 (theo bảng phân công)}
+
+Bảng~\ref{tab:rubric_map} bám sát đúng STT 1--19, tên tính năng, điểm số và người thực hiện trên bảng phân công Excel của Nhóm 5 (riêng các tính năng nâng cao tách rõ ở phần cuối bảng).
+
+\begin{table}[htbp]
+\centering
+\caption{Đối chiếu 19 hạng mục trên bảng phân công IT4062 với tệp mã nguồn.}
+\label{tab:rubric_map}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.16}
+\begin{tabularx}{\textwidth}{|c|>{\raggedright\arraybackslash}p{4.3cm}|c|>{\raggedright\arraybackslash}p{1.9cm}|>{\raggedright\arraybackslash}X|}
+\hline
+\textbf{STT} & \textbf{Tên tính năng} & \textbf{Điểm} & \textbf{Phụ trách} & \textbf{Tệp mã nguồn \& kiểm chứng} \\ \hline
+1 & Đăng ký và quản lý tài khoản & 2 & Hiển & \texttt{auth.c}, \texttt{auth\_\tb view.py}, \texttt{admin\_\tb view.py}. \\ \hline
+2 & Đăng nhập và quản lý phiên & 2 & Hiển & \texttt{auth.c} (\texttt{client\_\tb find\_\tb by\_\tb user\_\tb id}). \\ \hline
+3 & Ghi log trong hệ thống & 1 & Hiếu & \texttt{logger.c}, \texttt{server.log}. \\ \hline
+4 & Tạo phòng thi & 2 & Hưng & \texttt{exam\_\tb room.c}, \texttt{room\_\tb form.py}. \\ \hline
+5 & Xem danh sách phòng thi & 1 & Hưng & \texttt{student\_\tb rooms.c}, \texttt{room\_\tb list.py}. \\ \hline
+6 & Quản lý ngân hàng câu hỏi & -- & Hiển & \texttt{exam\_\tb manager.c}, \texttt{question\_\tb bank\_\tb panel.py}. \\ \hline
+7 & Tham gia vào phòng thi & 2 & Hưng & \texttt{student\_\tb rooms.c}, \texttt{join\_\tb room\_\tb dialog.py}. \\ \hline
+8 & Bắt đầu bài thi & 1 & Hưng & \texttt{room\_\tb lobby.c}, \texttt{session\_\tb questions.py}. \\ \hline
+9 & Thay đổi phương án trả lời trước đó & 1 & Hưng & \texttt{exam\_\tb answers.c}, \texttt{session\_\tb questions.py}. \\ \hline
+10 & Nộp bài và chấm điểm & 2 & Hiếu & \texttt{exam\_\tb submit.c} (\texttt{OK\pipe SUBMIT\_\tb RESULT}). \\ \hline
+11 & Lưu trữ thông tin bài thi + đồ thị & 2 & Hiếu & \texttt{exam\_\tb stats.c}, tab Thống kê \texttt{teacher\_\tb view.py}. \\ \hline
+12 & Phân loại câu hỏi theo độ khó & 3 & Hiển & \texttt{exam\_\tb manager.c} (4 mức độ khó). \\ \hline
+13 & Tham gia chế độ Luyện tập & 1 & Hiển & \texttt{exam\_\tb session.c}, \texttt{exam\_\tb session\_\tb panel.py}. \\ \hline
+14 & Xử lí truyền dòng & 1 & Hiếu & \texttt{net\_\tb io.c}, \texttt{protocol.c}. \\ \hline
+15 & Cài đặt cơ chế vào/ra socket trên server & 2 & Hiếu & \texttt{main.c} (\texttt{poll()}, 600 kết nối, timeout). \\ \hline
+16 & Kiểm soát quyền truy cập & 1 & Hiển & \texttt{protocol.c}, \texttt{auth.c}, \texttt{exam\_\tb manager.c}. \\ \hline
+17 & Giao diện đồ họa & 3 & Cả 3 & \texttt{client/ui/} và \texttt{client/workers/}. \\ \hline
+18 & Các chức năng nâng cao khác & 10 & Cả 3 & Bổ sung ảnh câu hỏi (Hiếu); phân bổ đề, bốc câu 3 bước, \texttt{practice\_\tb reviews} \& migration (Hiển); giám sát kíp, tự đóng ca \& lịch sử phân trang (Hưng). \\ \hline
+19 & Xem kết quả thi của các phòng thi & 1 & Hiếu & \texttt{exam\_\tb stats.c} (\texttt{LIST\_\tb RESULT\_\tb ROOM}). \\ \hline
+\end{tabularx}
+\end{table}
+
+\section{Hướng dẫn biên dịch, khởi chạy và tái lập kiểm thử}
+
+Các lệnh dưới đây được thực hiện tại thư mục gốc của kho mã nguồn dự án trên hệ điều hành Linux (cần cài sẵn \texttt{gcc}, \texttt{make}, Python~3.10+ và các gói trong \texttt{client/requirements.txt}).
+
+\begin{lstlisting}[language=bash, caption={Biên dịch máy chủ, khởi chạy ứng dụng và chạy kiểm thử tích hợp.}]
+# 1. Bien dich may chu C11 (tao tep server/bin/server)
+make -C server clean && make -C server all
+
+# 2. Khoi tao du lieu mau (tuy chon - nap 5 mon, 20 chuong, 60+ cau hoi)
+sqlite3 data/soictest.db < server/data/seed_rich_bank.sql
+
+# 3. Khoi chay may chu TCP tren cong 9090
+./server/bin/server
+
+# 4. Khoi chay ung dung Client PyQt6 (mo terminal moi)
+.venv/bin/python client/main.py            # ket noi localhost:9090
+.venv/bin/python client/main.py <IP> 9090  # ket noi qua mang LAN
+
+# 5. Chay 5 bo kiem thu tich hop tu dong (23/23 ca tren DB tam co lap)
+QT_QPA_PLATFORM=offscreen PYTHONPATH=client:server/tests \
+  .venv/bin/python -m unittest \
+  server/tests/test_auth_admin_server.py \
+  server/tests/test_question_bank_server.py \
+  server/tests/test_courses_practice_and_allocation.py \
+  server/tests/test_room_server.py \
+  client/tests/test_create_room.py
+\end{lstlisting}

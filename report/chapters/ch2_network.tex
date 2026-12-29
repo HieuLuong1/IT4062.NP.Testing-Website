@@ -1,0 +1,258 @@
+\chapter{Thiết kế kiến trúc hệ thống và giao thức mạng}
+
+Sau khi xác định rõ các tác nhân và yêu cầu nghiệp vụ ở Chương~1, chương này đi vào thiết kế kỹ thuật của hệ thống SOICTest theo nguyên tắc \textbf{hé lộ dần mức trừu tượng} (\textit{Progressive Disclosure}): bắt đầu từ kiến trúc tổng quan ở mức khái niệm, sau đó mở chi tiết các thành phần nội bộ, cơ chế truyền nhận trên giao thức TCP, đặc tả đầy đủ giao thức tầng ứng dụng, các kịch bản giao tiếp theo thời gian và cuối cùng là thuật toán bốc đề cùng vòng đời ca thi.
+
+\section{Kiến trúc tổng quan hệ thống (mức khái niệm)}
+
+Ở góc nhìn khái quát nhất (Hình~\ref{fig:architecture}), SOICTest được tổ chức theo mô hình \textbf{Client--Server tập trung} gồm bốn khối logic chính:
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.96\textwidth]{fig_architecture.png}
+  \caption{Kiến trúc tổng quan hệ thống SOICTest ở mức khái niệm.}
+  \label{fig:architecture}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Ứng dụng Máy khách (Client):} Đóng vai trò là điểm tương tác duy nhất với cả ba nhóm người dùng (Admin, Giảng viên, Sinh viên). Máy khách hiển thị giao diện theo vai trò, thu thập thao tác, gửi yêu cầu qua mạng và trình bày kết quả, đồ thị thống kê hoặc hình ảnh minh họa câu hỏi.
+  \item \textbf{Kênh truyền mạng TCP/LAN:} Kết nối hai chiều đáng tin cậy trên cổng \texttt{9090}, đảm bảo thứ tự và tính toàn vẹn dữ liệu truyền giữa các máy trạm trong phòng máy với máy chủ trung tâm.
+  \item \textbf{Máy chủ Trung tâm (Server):} Tiếp nhận đồng thời nhiều kết nối từ các máy khách và là nơi duy nhất thực thi toàn bộ nghiệp vụ: xác thực danh tính, kiểm tra quyền hạn, quản lý học liệu, bốc câu hỏi ngẫu nhiên, chấm điểm và tổng hợp báo cáo.
+  \item \textbf{Cơ sở dữ liệu và Kho tệp/Nhật ký:} Lưu trữ bền vững toàn bộ tài khoản, ngân hàng câu hỏi, đề thi, phòng thi, ca thi, kết quả làm bài cùng các tệp ảnh minh họa và nhật ký hoạt động của hệ thống.
+\end{itemize}
+
+Nguyên tắc kiến trúc xuyên suốt là \textbf{máy khách tuyệt đối không truy cập trực tiếp cơ sở dữ liệu hay hệ thống tệp}. Mọi dữ liệu nhạy cảm (đặc biệt là đáp án đúng trong chế độ thi thật) chỉ tồn tại tại máy chủ, tránh nguy cơ can thiệp cục bộ từ phía người thi.
+
+\section{Kiến trúc thành phần nội bộ (C4 Level 3)}
+
+Khi mở rộng từng khối ở Hình~\ref{fig:architecture} xuống mức thành phần cài đặt (Hình~\ref{fig:components}), trách nhiệm của mỗi lớp phần mềm ở cả phía Client và phía Server được tách biệt rõ ràng nhằm dễ kiểm thử và bảo trì.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.94\textwidth]{fig_components.png}
+  \caption{Kiến trúc thành phần nội bộ Client (Python/PyQt6) và Server (C11/POSIX Socket/SQLite3).}
+  \label{fig:components}
+\end{figure}
+
+\subsection{Phía máy khách (Python / PyQt6)}
+\begin{enumerate}
+  \item \textbf{Tầng Giao diện (\texttt{client/\allowbreak{}ui/}):} Chứa các màn hình làm việc theo vai trò (\texttt{AuthView}, \texttt{AdminView}, \texttt{TeacherView}, \texttt{StudentView}) và các thành phần dùng chung (\texttt{RoomLobby}, \texttt{SessionQuestions}, \texttt{QuestionBankPanel}, \texttt{ExamSessionPanel}, \texttt{SessionMonitor}). Tầng này chỉ xử lý hiển thị và phát tín hiệu thao tác của người dùng.
+  \item \textbf{Tầng Worker (\texttt{QThread}):} Mọi yêu cầu mạng có thể tốn thời gian chờ đều được đẩy sang luồng nền thông qua các lớp Worker, ngăn hiện tượng treo cứng giao diện chính khi mạng chậm hoặc đang tải ảnh (chi tiết cài đặt xem Mục~4.3).
+  \item \textbf{Tầng Mạng (\texttt{client/\allowbreak{}network.py}):} Đóng gói tham số thành chuỗi bản tin theo đúng quy ước giao thức, băm mật khẩu bằng SHA-256 trước khi gửi, giải mã phản hồi văn bản/JSON thành đối tượng từ điển Python và xử lý truyền/nhận luồng byte ảnh.
+\end{enumerate}
+
+\subsection{Phía máy chủ (C11 / POSIX Socket / SQLite3)}
+\begin{enumerate}
+  \item \textbf{Vòng lặp sự kiện (\texttt{main.c}):} Quản lý tối đa \texttt{MAX\_\allowbreak{}CLIENTS = 600} kết nối không chặn (\textit{non-blocking}) trên một tiến trình duy nhất bằng \texttt{poll()}, đồng thời định kỳ rà soát để tự động chuyển các ca thi thật đã hết giờ sang trạng thái kết thúc.
+  \item \textbf{Tầng đóng gói luồng TCP (\texttt{net\_\allowbreak{}io.c}):} Duy trì bộ đệm nhập/xuất riêng cho từng kết nối (\texttt{BUFFER\_SIZE = 64\,\allowbreak{}KB}), tách ghép trọn vẹn từng bản tin văn bản theo ký tự xuống dòng \texttt{\textbackslash n} và chuyển sang chế độ nhị phân khi nhận tệp ảnh tải lên.
+  \item \textbf{Bộ định tuyến giao thức (\texttt{protocol.c}):} Phân tách tên lệnh và các trường tham số, ghi nhận nhật ký lệnh nhận vào, kiểm tra trạng thái đăng nhập (với các lệnh yêu cầu xác thực) và điều phối tới đúng module nghiệp vụ tương ứng.
+  \item \textbf{Các module nghiệp vụ (\texttt{server/\allowbreak{}src/}):} Gồm \texttt{auth.c} (tài khoản, phân quyền, chặn đăng nhập trùng, ngắt phiên trực tuyến), \texttt{exam\_\allowbreak{}manager.c} (môn/chương, câu hỏi, đề thi, ca thi), \texttt{exam\_\allowbreak{}room.c} và \texttt{student\_\allowbreak{}rooms.c} (tạo/tham gia phòng thi), \texttt{room\_\allowbreak{}lobby.c} và \texttt{session\_\allowbreak{}monitor.c} (phòng chờ và giám sát kíp thi), \texttt{exam\_\allowbreak{}session.c} (khởi tạo lượt làm bài, bốc đề ngẫu nhiên 3 bước, xem lại luyện tập), \texttt{exam\_\allowbreak{}answers.c} và \texttt{exam\_\allowbreak{}submit.c} (lưu đáp án tức thì, chấm điểm), cùng \texttt{exam\_\allowbreak{}stats.c} (thống kê và xuất báo cáo).
+  \item \textbf{Tầng lưu trữ và nhật ký (\texttt{db.c}, \texttt{logger.c}):} Kết nối SQLite3 ở chế độ ghi nhật ký trước (WAL) kết hợp câu lệnh tham số hóa (\textit{prepared statement}), tự động kiểm tra nâng cấp lược đồ khi khởi động và ghi nhật ký sự kiện ra tệp \texttt{server.log}.
+\end{enumerate}
+
+\section{Cơ chế vào/ra socket đồng thời và đóng gói luồng byte TCP}
+
+\subsection{Cơ sở kỹ thuật nền tảng}
+
+Thiết kế tầng mạng và lưu trữ của SOICTest bám sát bốn nguyên lý chuẩn trong lập trình hệ thống:
+\begin{itemize}
+  \item \textbf{Dòng byte TCP và bài toán phân khung (RFC~9293~\cite{rfc9293}):} TCP bảo đảm truyền tin cậy, đúng thứ tự nhưng \textit{không} bảo toàn ranh giới bản tin. Do đó tầng ứng dụng bắt buộc phải tự định nghĩa cơ chế tách bản tin (ở đây là ký tự kết thúc dòng \texttt{\textbackslash n} kết hợp bộ đệm tích lũy và chế độ \texttt{binaryMode}).
+  \item \textbf{Ghép kênh vào/ra không chặn (\texttt{poll()} POSIX~\cite{stevens}):} Đặt toàn bộ socket ở chế độ \texttt{O\_\allowbreak{}NONBLOCK} giúp một vòng lặp sự kiện duy nhất giám sát đồng thời hàng trăm kết nối mà không treo toàn máy chủ khi một máy khách đọc/gửi chậm.
+  \item \textbf{Định dạng trao đổi JSON (RFC~8259~\cite{rfc8259}) và băm mật khẩu SHA-256:} JSON dùng cho dữ liệu đề thi và tiến độ lồng nhau nhờ khả năng thoát ký tự UTF-8 và dấu phân cách tự động; mật khẩu được băm SHA-256 ở máy khách để không xuất hiện dạng văn bản thuần trên đường truyền.
+  \item \textbf{Cơ sở dữ liệu nhúng SQLite WAL và giao dịch ACID~\cite{sqlite}:} Chế độ \textit{Write-Ahead Logging} (WAL) ghi nhật ký tuần tự giúp tăng an toàn dữ liệu và cải thiện thông lượng ghi đồng loạt mà vẫn bảo đảm tính nguyên tử khi nhiều yêu cầu cập nhật tới liên tiếp.
+\end{itemize}
+
+\subsection{Lựa chọn mô hình đa kết nối bằng \texttt{poll()} non-blocking}
+
+Một yêu cầu trọng tâm của học phần IT4062 là phục vụ ổn định hàng trăm thí sinh cùng kết nối vào phòng thi. Bảng~\ref{tab:io_compare} đối chiếu bốn mô hình vào/ra mạng phổ biến trên hệ điều hành POSIX.
+
+\begin{table}[htbp]
+\centering
+\caption{So sánh các mô hình xử lý nhiều kết nối TCP đồng thời trên máy chủ.}
+\label{tab:io_compare}
+\renewcommand{\arraystretch}{1.24}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash\bfseries}p{2.9cm}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}X|}
+\hline
+\textbf{Mô hình} & \textbf{Ưu điểm} & \textbf{Hạn chế trong bài toán SOICTest} \\ \hline
+Đa tiến trình (\texttt{fork}) & Cô lập bộ nhớ tốt giữa các kết nối. & Tốn tài nguyên khởi tạo; khó chia sẻ danh sách phiên đăng nhập trực tuyến trên RAM và khó khóa kết nối tức thì. \\ \hline
+Đa luồng (\texttt{pthread}) & Dễ viết mã tuần tự cho từng client. & Cần cơ chế khóa (\textit{mutex}) phức tạp cho cả trạng thái phiên lẫn kết nối SQLite; dễ phát sinh tranh chấp dữ liệu. \\ \hline
+\texttt{select()} & Tương thích mọi hệ UNIX cổ điển. & Bị giới hạn cứng bởi \texttt{FD\_\allowbreak{}SETSIZE} (thường là 1024), phải quét lại toàn bộ bitmask mỗi chu kỳ. \\ \hline
+\texttt{poll()} non-blocking & Đơn luồng, không cần mutex cho phiên RAM; vượt giới hạn bitmask của \texttt{select()}; dễ kiểm soát đồng thời 500--600 kết nối. & Đòi hỏi quản lý bộ đệm nhận/gửi riêng cho từng socket và tránh thực hiện tác vụ chặn kéo dài. \\ \hline
+\end{tabularx}
+\end{table}
+
+Nhóm lựa chọn \textbf{\texttt{poll()} non-blocking đơn luồng} với tối đa \texttt{600} khe kết nối. Do mọi handler nghiệp vụ đều chạy tuần tự trên luồng chính nên danh sách phiên đăng nhập trực tuyến trong bộ nhớ RAM và kết nối SQLite luôn nhất quán mà không phát sinh điều kiện tranh chấp (\textit{race condition}).
+
+\subsection{Xử lý hiện tượng dính gói/cắt gói và chế độ truyền nhị phân}
+
+TCP là giao thức truyền dòng byte không bảo toàn ranh giới bản tin: hai lệnh ngắn gửi liên tiếp có thể bị hệ điều hành gộp vào cùng một lần \texttt{recv()} (\textit{packet sticking}), hoặc một lệnh dài có thể bị cắt làm nhiều mảnh (\textit{fragmentation}). Hình~\ref{fig:tcp_framing} minh họa hai cơ chế xử lý trong \texttt{net\_\allowbreak{}io.c}.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.94\textwidth]{fig_tcp_framing.png}
+  \caption{Cơ chế đóng gói bản tin TCP: Text Framing theo \texttt{\textbackslash n} và chuyển sang \texttt{binaryMode} khi truyền ảnh.}
+  \label{fig:tcp_framing}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Chế độ văn bản (mặc định):} Mỗi kết nối sở hữu bộ đệm nhận \texttt{recv\_\allowbreak{}buf} và bộ đệm gửi \texttt{out\_\allowbreak{}buf} dung lượng \texttt{64\,\allowbreak{}KB}. Mỗi khi có dữ liệu đến, byte mới được nối vào cuối \texttt{recv\_\allowbreak{}buf}. Server lặp lại việc tìm ký tự kết thúc dòng \texttt{\textbackslash n}; chỉ khi thấy đủ một dòng hoàn chỉnh mới tách ra chuyển cho \texttt{protocol.c}, phần chưa đủ dòng được giữ lại chờ gói TCP kế tiếp. Ngược lại, chiều gửi đẩy dữ liệu qua \texttt{out\_\allowbreak{}buf} theo cơ chế không chặn (chỉ bật cờ \texttt{POLLOUT} khi còn byte chưa gửi hết).
+  \item \textbf{Chế độ nhị phân (\texttt{binaryMode}):} Vì tệp ảnh PNG/JPEG có thể chứa byte trùng mã ASCII của \texttt{\textbackslash n} hoặc \texttt{|\allowbreak}, việc tách dòng thông thường sẽ làm hỏng ảnh. Khi lệnh \texttt{UPLOAD\_\allowbreak{}IMAGE} hợp lệ, máy chủ bật cờ \texttt{client->binaryMode = 1} và gán \texttt{binaryRemaining} bằng đúng số byte kích thước ảnh (tối đa \texttt{2\,\allowbreak{}MB}). Lúc này, vòng lặp nhận ghi thẳng byte thô xuống tệp trong \texttt{data/\allowbreak{}images/} cho tới khi \texttt{binaryRemaining} về 0, sau đó tự tắt cờ để quay lại chế độ văn bản và gửi phản hồi hoàn tất. Ở chiều tải về (\texttt{GET\_\allowbreak{}IMAGE}), máy chủ xả sạch \texttt{out\_\allowbreak{}buf}, gửi dòng tiêu đề \texttt{OK|\allowbreak{}IMAGE|\allowbreak<size>\textbackslash n} rồi truyền khối dữ liệu 8\,KB qua \texttt{sendAll()}.
+\end{itemize}
+
+\section{Đặc tả giao thức tầng ứng dụng}
+
+\subsection{Bốn dạng cấu trúc bản tin thực tế}
+
+Thay vì ép mọi loại dữ liệu vào một khuôn duy nhất, giao thức SOICTest kết hợp linh hoạt \textbf{bốn dạng cấu trúc bản tin} (Hình~\ref{fig:message_formats}) tùy theo độ phức tạp của từng nghiệp vụ:
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.94\textwidth]{fig_message_formats.png}
+  \caption{Cấu trúc 4 dạng bản tin tầng ứng dụng thực tế trên nền giao thức TCP của SOICTest.}
+  \label{fig:message_formats}
+\end{figure}
+
+\begin{enumerate}
+  \item \textbf{Bản tin trường phẳng (\texttt{|\allowbreak}):} Phù hợp với các lệnh ngắn có số lượng tham số cố định như đăng nhập, đăng ký, tạo phòng, tạo đề thi hoặc nộp bài. Ví dụ: \texttt{LOGIN|\allowbreak<email>|\allowbreak<sha256>\textbackslash n} hoặc phản hồi \texttt{OK|\allowbreak{}SUBMIT\_RESULT|\allowbreak<score>|\allowbreak<correct>|\allowbreak<total>\textbackslash n}.
+  \item \textbf{Bản tin đa cấp (\texttt{|\allowbreak}, \texttt{;}, \texttt{\~}, \texttt{,\allowbreak}):} Dùng cho dữ liệu có danh sách con đơn giản do giảng viên biên soạn, tiêu biểu là \texttt{CREATE\_\allowbreak{}QUESTION} và \texttt{UPDATE\_\allowbreak{}QUESTION}. Hệ thống phân cấp 5 mức dấu rõ ràng: \texttt{\textbackslash n} (kết thúc bản tin) $\rightarrow$ \texttt{|\allowbreak} (tách trường) $\rightarrow$ \texttt{;} (tách từng phương án trả lời) $\rightarrow$ \texttt{\~} (tách cờ đúng/sai \texttt{1}/\texttt{0} với nội dung phương án) $\rightarrow$ \texttt{,\allowbreak} (tách danh sách mã chương khi cấu hình đề).
+  \item \textbf{Bản tin lai chứa JSON (\texttt{CMD|\allowbreak...|\allowbreak{}JSON}):} Áp dụng cho các luồng dữ liệu lồng nhau nhiều tầng hoặc cần bảo toàn tiếng Việt và ký tự đặc biệt trong nội dung bài thi, gồm \texttt{START\_\allowbreak{}ATTEMPT}, \texttt{SAVE\_\allowbreak{}ANSWER}, \texttt{GET\_\allowbreak{}SESSION\_\allowbreak{}PROGRESS} và \texttt{GET\_\allowbreak{}ATTEMPT\_\allowbreak{}REVIEW}. Phía máy chủ và máy khách tách chuỗi bằng giới hạn số phần (ví dụ \texttt{split("|\allowbreak", 2)}) để giữ nguyên mọi ký tự \texttt{|\allowbreak} có thể xuất hiện trong nội dung câu hỏi hoặc câu trả lời ngắn.
+  \item \textbf{Khung văn bản mở đầu + Luồng byte nhị phân:} Áp dụng riêng cho \texttt{UPLOAD\_\allowbreak{}IMAGE} và \texttt{GET\_\allowbreak{}IMAGE}, cho phép truyền nguyên vẹn tệp ảnh qua cùng kết nối TCP hiện có mà không phải mã hóa phình dung lượng như Base64.
+\end{enumerate}
+
+Để chống giả mạo trường dữ liệu (\textit{protocol injection}), mọi trường văn bản ở Dạng~1 và Dạng~2 đều bị từ chối hoặc làm sạch nếu chứa các ký tự phân cách cấm (\texttt{|\allowbreak}, \texttt{;}, \texttt{\~}, \texttt{CR}/\texttt{LF}). Với ảnh minh họa, hàm \texttt{isSafeImageName()} chặn tuyệt đối ký tự đường dẫn \texttt{..}, \texttt{/} và \texttt{\textbackslash} nhằm phòng ngừa tấn công vượt thư mục (\textit{path traversal}).
+
+\subsection{Danh mục các nhóm lệnh giao thức}
+
+Bảng~\ref{tab:protocol_cmds} tổng hợp các nhóm lệnh chính được bộ định tuyến \texttt{protocol.c} tiếp nhận và điều phối (gồm 41 lệnh nghiệp vụ, tương ứng 44 định danh nếu tính cả các tên bí danh tương thích ngược như \texttt{ADMIN\_\allowbreak{}LIST}, \texttt{JOIN\_\allowbreak{}ROOM}, \texttt{LIST\_\allowbreak{}RESULT\_\allowbreak{}ROOM}).
+
+{\footnotesize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.18}
+\begin{longtable}{|>{\raggedright\arraybackslash\bfseries}p{2.0cm}|>{\raggedright\arraybackslash}p{5.2cm}|>{\raggedright\arraybackslash}p{5.2cm}|>{\raggedright\arraybackslash}p{2.6cm}|}
+\caption{Tổng hợp các nhóm lệnh giao thức tầng ứng dụng trong \texttt{protocol.c}.}\label{tab:protocol_cmds} \\
+\hline
+\textbf{Nhóm} & \textbf{Lệnh yêu cầu (Client $\rightarrow$ Server)} & \textbf{Phản hồi thành công (Server $\rightarrow$ Client)} & \textbf{Quyền hạn} \\ \hline
+\endfirsthead
+\hline
+\textbf{Nhóm} & \textbf{Lệnh yêu cầu} & \textbf{Phản hồi thành công} & \textbf{Quyền hạn} \\ \hline
+\endhead
+Kiểm tra & \texttt{PING} & \texttt{PONG\pipe Server Is OK} & Công khai \\ \hline
+Xác thực & \texttt{REGISTER\pipe email\pipe hash\pipe name\pipe role} \newline \texttt{LOGIN\pipe email\pipe hash} \newline \texttt{LOGOUT} & \texttt{OK\pipe REGISTER\_\tb SUCCESS\pipe ...} \newline \texttt{OK\pipe role\pipe name\pipe user\_\tb id} \newline \texttt{OK\pipe LOGGED\_\tb OUT\pipe ...} & Công khai \newline Công khai \newline Đã đăng nhập \\ \hline
+Quản trị \newline (Admin) & \texttt{ADMIN\_\tb LIST\_\tb USERS[\pipe status]} \newline \texttt{ADMIN\_\tb APPROVE\pipe uid} \newline \texttt{ADMIN\_\tb REJECT\pipe uid} \newline \texttt{ADMIN\_\tb LOCK\pipe uid} \newline \texttt{ADMIN\_\tb UNLOCK\pipe uid} & \texttt{OK\pipe USER\_\tb LIST\pipe ...} \newline \texttt{OK\pipe USER\_\tb APPROVED\pipe uid} \newline \texttt{OK\pipe USER\_\tb REJECTED\pipe uid} \newline \texttt{OK\pipe USER\_\tb LOCKED\pipe uid} \newline \texttt{OK\pipe USER\_\tb UNLOCKED\pipe uid} & Admin \\ \hline
+Môn học \& \newline Chương & \texttt{LIST\_\tb COURSES} \newline \texttt{LIST\_\tb MY\_\tb CHAPTERS} \newline \texttt{CREATE\_\tb COURSE\pipe name} \newline \texttt{TOGGLE\_\tb TEACHER\_\tb COURSE\pipe cid\pipe flag} \newline \texttt{CREATE\_\tb CHAPTER\pipe cid\pipe title} & \texttt{OK\pipe COURSES\pipe ...} \newline \texttt{OK\pipe CHAPTERS\pipe ...} \newline \texttt{OK\pipe CREATE\_\tb COURSE\pipe cid} \newline \texttt{OK\pipe TOGGLE\_\tb COURSE\pipe ...} \newline \texttt{OK\pipe CREATE\_\tb CHAPTER\pipe chid} & Giảng viên \\ \hline
+Ngân hàng \newline câu hỏi & \texttt{LIST\_\tb QUESTIONS\pipe cid\pipe type\pipe diff\pipe q} \newline \texttt{GET\_\tb QUESTION\pipe qid} \newline \texttt{CREATE\_\tb QUESTION\pipe ch\pipe t\pipe d\pipe cnt\pipe ans\pipe img} \newline \texttt{UPDATE\_\tb QUESTION\pipe qid\pipe ch\pipe t\pipe d\pipe cnt\pipe ans\pipe img} \newline \texttt{DELETE\_\tb QUESTION\pipe qid} & \texttt{OK\pipe QUESTIONS\pipe ...} \newline \texttt{OK\pipe QUESTION\pipe ...} \newline \texttt{OK\pipe CREATE\_\tb QUESTION\pipe qid} \newline \texttt{OK\pipe UPDATE\_\tb QUESTION\pipe qid} \newline \texttt{OK\pipe DELETE\_\tb QUESTION\pipe qid} & Giảng viên \newline (sửa/xóa: tác giả) \\ \hline
+Ảnh minh họa & \texttt{UPLOAD\_\tb IMAGE\pipe ext\pipe size} \newline \texttt{GET\_\tb IMAGE\pipe fname} & \texttt{OK\pipe READY\_\tb FOR\_\tb IMAGE\pipe fname} $\rightarrow$ \texttt{OK\pipe UPLOAD\_\tb IMAGE\pipe fname} \newline \texttt{OK\pipe IMAGE\pipe size} + byte thô & Giảng viên \newline Đã đăng nhập \\ \hline
+Đề thi \& \newline Ca thi & \texttt{LIST\_\tb EXAMS\pipe cid} \newline \texttt{CREATE\_\tb EXAM\pipe cid\pipe title\pipe dur\pipe n\pipe st[\pipe ...]} \newline \texttt{LIST\_\tb MY\_\tb SESSIONS\pipe rid} \newline \texttt{CREATE\_\tb SESSION\pipe rid\pipe eid\pipe name\pipe s\pipe e} \newline \texttt{UPDATE\_\tb SESSION\_\tb STATUS\pipe sid\pipe st} & \texttt{OK\pipe EXAMS\pipe ...} \newline \texttt{OK\pipe CREATE\_\tb EXAM\pipe eid} \newline \texttt{OK\pipe SESSIONS\pipe ...} \newline \texttt{OK\pipe CREATE\_\tb SESSION\pipe sid} \newline \texttt{OK\pipe UPDATE\_\tb SESSION\_\tb STATUS\pipe sid\pipe st} & Giảng viên \\ \hline
+Phòng thi \& \newline Giám sát & \texttt{CREATE\_\tb ROOM\pipe name\pipe type\pipe vis} \newline \texttt{LIST\_\tb TEACHER\_\tb ROOMS\pipe cursor} \newline \texttt{LIST\_\tb ROOMS\pipe scope\pipe cursor} \newline \texttt{JOIN\_\tb ROOM\_\tb BY\_\tb CODE\pipe code} \newline \texttt{GET\_\tb ROOM\_\tb DETAILS\pipe rid} \newline \texttt{GET\_\tb SESSION\_\tb PROGRESS\pipe sid} & \texttt{OK\pipe CREATE\_\tb ROOM\pipe rid\pipe code} \newline \texttt{OK\pipe LIST\_\tb TEACHER\_\tb ROOMS\pipe ...} \newline \texttt{OK\pipe LIST\_\tb ROOMS\pipe ...} \newline \texttt{OK\pipe JOIN\_\tb ROOM\pipe JSON} \newline \texttt{OK\pipe ROOM\_\tb DETAILS\pipe JSON} \newline \texttt{OK\pipe GET\_\tb SESSION\_\tb PROGRESS\pipe JSON} & Giảng viên \newline Giảng viên \newline Sinh viên \newline Sinh viên \newline Thành viên/GV \newline Giảng viên \\ \hline
+Làm bài \& \newline Xem lại & \texttt{START\_\tb ATTEMPT\pipe sid} \newline \texttt{SAVE\_\tb ANSWER\pipe aq\_\tb id\pipe JSON} \newline \texttt{SUBMIT\_\tb EXAM\pipe attempt\_\tb id} \newline \texttt{LIST\_\tb PRACTICE\_\tb ATTEMPTS\pipe ...} \newline \texttt{GET\_\tb ATTEMPT\_\tb RESULT\pipe aid} \newline \texttt{GET\_\tb ATTEMPT\_\tb REVIEW\pipe aid} & \texttt{OK\pipe START\_\tb ATTEMPT\pipe JSON} \newline \texttt{OK\pipe SAVE\_\tb ANSWER\pipe aq\_\tb id} \newline \texttt{OK\pipe SUBMIT\_\tb RESULT\pipe sc\pipe ok\pipe tot} \newline \texttt{OK\pipe PRACTICE\_\tb ATTEMPTS\pipe JSON} \newline \texttt{OK\pipe ATTEMPT\_\tb RESULT\pipe JSON} \newline \texttt{OK\pipe GET\_\tb ATTEMPT\_\tb REVIEW\pipe JSON} & Sinh viên \\ \hline
+Thống kê \& \newline Báo cáo & \texttt{LIST\_\tb RESULT\_\tb ROOMS} \newline \texttt{EXPORT\_\tb ROOM\_\tb DETAIL\pipe code} & \texttt{OK\pipe RESULT\_\tb ROOMS\pipe ...} \newline \texttt{OK\pipe ROOM\_\tb DETAIL\pipe ...} & Giảng viên \\ \hline
+\end{longtable}
+}
+
+\subsection{Quy ước mã lỗi và chiến lược xử lý lỗi hai tầng}
+
+Mọi tình huống thất bại ở tầng ứng dụng đều trả về theo khuôn \texttt{ERR|\allowbreak<MÃ\_\allowbreak{}LỖI>[|\allowbreak<CHI\_\allowbreak{}TIẾT>]\textbackslash n}. Nhằm bảo vệ sự ổn định chung của máy chủ mà vẫn mang lại trải nghiệm thân thiện khi người dùng thao tác nhầm, SOICTest tách rõ \textbf{hai tầng xử lý lỗi} (Bảng~\ref{tab:error_tiers}):
+
+\begin{table}[htbp]
+\centering
+\caption{Chiến lược xử lý lỗi hai tầng trên máy chủ TCP SOICTest.}
+\label{tab:error_tiers}
+\small
+\renewcommand{\arraystretch}{1.20}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash\bfseries}p{3.0cm}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}p{4.6cm}|}
+\hline
+\textbf{Tầng xử lý} & \textbf{Tình huống kích hoạt thực tế trong \texttt{main.c} / \texttt{net\_\allowbreak{}io.c}} & \textbf{Hành động của máy chủ} \\ \hline
+Tầng 1: Ngắt kết nối socket ngay &
+Vượt trần \texttt{MAX\_\allowbreak{}CLIENTS = 600} (\texttt{SERVER\_\allowbreak{}FULL}); \texttt{recv()} trả lỗi hoặc EOF; tràn \texttt{recv\_\allowbreak{}buf}/\texttt{out\_\allowbreak{}buf} (64\,KB); gói tin dở dang quá thời gian chờ; lỗi ghi tệp ảnh (\texttt{IMAGE\_\allowbreak{}WRITE\_\allowbreak{}FAILED}); lỗi xả \texttt{flushOut()}; hoặc bị Admin cưỡng chế khóa (\texttt{Kicked by admin}). &
+Ghi nhật ký, gửi mã lỗi cuối cùng nếu kênh còn mở rồi gọi \texttt{closeClientSlot()} để giải phóng khe và tài nguyên ngay lập tức. \\ \hline
+Tầng 2: Giữ kết nối \& trả \texttt{ERR} &
+Chưa đăng nhập (\texttt{UNAUTHENTICATED}), sai vai trò/tác giả (\texttt{FORBIDDEN}), đăng nhập trùng (\texttt{ALREADY\_\allowbreak{}LOGGED\_\allowbreak{}IN}), tài khoản chờ duyệt/bị khóa, ca thi chưa mở (\texttt{SESSION\_\allowbreak{}NOT\_\allowbreak{}RUNNING}), thiếu câu hỏi (\texttt{NOT\_\allowbreak{}ENOUGH\_\allowbreak{}QUESTIONS}), chuyển trạng thái trái chiều (\texttt{INVALID\_\allowbreak{}TRANSITION}), đã nộp bài (\texttt{ALREADY\_\allowbreak{}SUBMITTED}), ảnh sai tên/quá 2\,MB. &
+Giữ nguyên kết nối TCP đang hoạt động và phản hồi \texttt{ERR|\allowbreak<MÃ\_\allowbreak{}LỖI>\textbackslash n} để máy khách hiển thị thông báo rõ ràng cho người dùng sửa thao tác. \\ \hline
+\end{tabularx}
+\end{table}
+
+\section{Sơ đồ tuần tự các luồng giao tiếp cốt lõi}
+
+Dựa trên danh mục giao thức trên, bốn sơ đồ tuần tự sau đây mô tả chi tiết thứ tự trao đổi bản tin theo thời gian cho bốn kịch bản trọng tâm nhất của hệ thống.
+
+\subsection{Xác thực, phê duyệt, chặn đa thiết bị và khóa trực tuyến}
+
+Hình~\ref{fig:seq_auth} thể hiện trọn vẹn vòng đời một tài khoản: từ lúc sinh viên đăng ký ở trạng thái \texttt{pending}, Admin phê duyệt sang \texttt{approved}, cơ chế kiểm tra RAM chặn thiết bị thứ hai đăng nhập trùng bằng \texttt{ALREADY\_\allowbreak{}LOGGED\_\allowbreak{}IN}, đến việc Admin khóa tài khoản và máy chủ gửi \texttt{ERR|\allowbreak{}KICKED} rồi đóng socket ngay lập tức.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.94\textwidth]{fig_seq_auth.png}
+  \caption{Sơ đồ tuần tự luồng Đăng ký, Duyệt tài khoản, Đăng nhập chặn đa thiết bị và Khóa/kick trực tuyến.}
+  \label{fig:seq_auth}
+\end{figure}
+
+\subsection{Tạo câu hỏi và truyền ảnh nhị phân qua TCP}
+
+Hình~\ref{fig:seq_image} cho thấy sự phối hợp hai pha khi câu hỏi có đính kèm hình minh họa: ở pha tải lên, \texttt{net\_\allowbreak{}io.c} chuyển tạm sang \texttt{binaryMode = 1} để nhận nguyên bản byte PNG/JPEG và lưu vào \texttt{data/\allowbreak{}images/}; sau khi nhận tên tệp chuẩn hóa, máy khách mới gửi lệnh \texttt{CREATE\_\allowbreak{}QUESTION} theo định dạng đa cấp gắn kèm tên ảnh đó. Khi sinh viên làm bài, ảnh được tải về an toàn qua \texttt{GET\_\allowbreak{}IMAGE}.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.94\textwidth]{fig_seq_image.png}
+  \caption{Sơ đồ tuần tự luồng Tạo câu hỏi và truyền ảnh nhị phân qua TCP (\texttt{UPLOAD\_\allowbreak{}IMAGE} / \texttt{GET\_\allowbreak{}IMAGE}).}
+  \label{fig:seq_image}
+\end{figure}
+
+\subsection{Tạo phòng thi, tham gia bằng mã mời và giám sát trực tuyến}
+
+Hình~\ref{fig:seq_room_monitor} mô tả quy trình phối hợp giữa giảng viên và sinh viên quanh phòng thi: giảng viên tạo phòng và nhận mã mời duy nhất, sinh viên gia nhập bằng mã đó, giảng viên gắn đề thành ca thi và mở ca sang \texttt{running}, đồng thời giao diện giám sát gửi \texttt{GET\_\allowbreak{}SESSION\_\allowbreak{}PROGRESS} định kỳ mỗi 3 giây để cập nhật số câu đã lưu và trạng thái nộp bài theo thời gian thực.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.94\textwidth]{fig_seq_room_monitor.png}
+  \caption{Sơ đồ tuần tự luồng Tạo phòng thi, tham gia bằng mã mời, mở ca và giám sát tiến độ trực tuyến.}
+  \label{fig:seq_room_monitor}
+\end{figure}
+
+\subsection{Làm bài thi, lưu đáp án tức thì, nộp chấm và xem lại bản chụp}
+
+Hình~\ref{fig:seq_exam} tóm lược luồng thi cốt lõi: khi gọi \texttt{START\_\allowbreak{}ATTEMPT}, máy chủ chạy toàn bộ việc tạo lượt và bốc đề ngẫu nhiên bên trong một transaction \texttt{BEGIN IMMEDIATE ... COMMIT} và ẩn tuyệt đối đáp án đúng trong JSON trả về. Mọi thao tác chọn phương án được ghi ngay xuống bảng \texttt{answers} thông qua \texttt{SAVE\_\allowbreak{}ANSWER}. Khi nộp bài (\texttt{SUBMIT\_\allowbreak{}EXAM}), máy chủ chấm điểm, trả \texttt{OK|\allowbreak{}SUBMIT\_RESULT|\allowbreak<score>|\allowbreak<correct>|\allowbreak<total>}, và riêng với phòng luyện tập sẽ chụp lại toàn bộ câu hỏi, đáp án học sinh chọn và đáp án đúng vào bảng \texttt{practice\_\allowbreak{}reviews} để phục vụ \texttt{GET\_\allowbreak{}ATTEMPT\_\allowbreak{}REVIEW} ổn định lâu dài.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.94\textwidth]{fig_seq_exam.png}
+  \caption{Sơ đồ tuần tự luồng Bắt đầu bài thi, Lưu đáp án tức thì, Nộp bài và Xem lại bản chụp luyện tập.}
+  \label{fig:seq_exam}
+\end{figure}
+
+\section{Thuật toán bốc câu hỏi ngẫu nhiên và vòng đời ca thi}
+
+\subsection{Thuật toán bốc câu hỏi ngẫu nhiên 3 bước}
+
+Để vừa đáp ứng đề thi tự do hoàn toàn, vừa hỗ trợ giảng viên cấu hình ma trận độ khó hoặc cân bằng đều giữa các chương mà không làm phức tạp mã nguồn, hàm \texttt{pick\_\allowbreak{}questions\_\allowbreak{}for\_\allowbreak{}attempt()} trong \texttt{exam\_\allowbreak{}session.c} thực hiện tuần tự ba bước bên trong một giao dịch SQLite duy nhất (Hình~\ref{fig:activity_pick}):
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.94\textwidth]{fig_activity_pick.png}
+  \caption{Biểu đồ hoạt động thuật toán bốc câu hỏi ngẫu nhiên 3 bước trong một Transaction SQLite.}
+  \label{fig:activity_pick}
+\end{figure}
+
+\begin{enumerate}
+  \item \textbf{Bước 1 -- Ưu tiên chỉ tiêu theo 4 mức độ khó:} Lần lượt duyệt qua \texttt{easy}, \texttt{medium}, \texttt{hard} và \texttt{very\_\allowbreak{}hard}. Với mỗi mức có chỉ tiêu lớn hơn 0, câu truy vấn chọn ngẫu nhiên không lặp (\texttt{ORDER BY RANDOM()}) đúng số câu đó trong phạm vi môn và các chương đã chọn.
+  \item \textbf{Bước 2 -- Chia đều phần còn lại giữa các chương (tùy chọn):} Tính số câu còn thiếu $\text{rem} = \text{question\_count} - \text{picked}$. Nếu $\text{rem} > 0$ và giảng viên bật cờ \texttt{balance\_\allowbreak{}chapters == 1}, hàm \texttt{pick\_\allowbreak{}balanced\_\allowbreak{}by\_\allowbreak{}chapters()} phân bổ đều số câu thiếu giữa các chương còn câu hỏi chưa được chọn.
+  \item \textbf{Bước 3 -- Bốc bù ngẫu nhiên phần dư:} Nếu sau Bước~2 vẫn còn $\text{rem} > 0$ (ví dụ do một chương ít câu hơn chỉ tiêu), hệ thống lấy bù ngẫu nhiên thêm đúng $\text{rem}$ câu chưa trùng từ toàn bộ phạm vi đề.
+\end{enumerate}
+
+Cuối cùng, hệ thống đối chiếu tổng số câu đã bốc với \texttt{question\_\allowbreak{}count}. Nếu không khớp (ngân hàng thiếu câu ở tiêu chí nào đó), toàn bộ giao dịch bị \texttt{ROLLBACK} và trả về \texttt{ERR|\allowbreak{}NOT\_ENOUGH\_QUESTIONS}, bảo đảm không bao giờ sinh ra một lượt thi dang dở hoặc thiếu câu hỏi trong cơ sở dữ liệu.
+
+\subsection{Máy trạng thái vòng đời ca thi}
+
+Mỗi ca thi (\texttt{sessions.status}) chỉ có thể đi theo một chiều hợp lệ do hàm \texttt{manager\_\allowbreak{}handle\_\allowbreak{}update\_\allowbreak{}session\_\allowbreak{}status()} kiểm soát chặt chẽ (Hình~\ref{fig:session_state}):
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.88\textwidth]{fig_session_state.png}
+  \caption{Máy trạng thái vòng đời ca thi (\texttt{sessions.status}).}
+  \label{fig:session_state}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{\texttt{scheduled} $\rightarrow$ \texttt{running}:} Giảng viên bấm mở thi; sinh viên bắt đầu được phép gọi \texttt{START\_\allowbreak{}ATTEMPT}.
+  \item \textbf{\texttt{running} $\rightarrow$ \texttt{completed}:} Giảng viên chủ động đóng ca, hoặc vòng lặp \texttt{main.c} tự động đóng khi hết giờ đối với ca thi thật. Sau khi kết thúc, không ai có thể bắt đầu lượt mới.
+  \item \textbf{\texttt{scheduled} / \texttt{running} $\rightarrow$ \texttt{cancelled}:} Giảng viên hủy ca thi khi phát hiện sự cố; ca thi ngừng hoạt động vĩnh viễn.
+  \item \textbf{Chuyển ngược trái chiều:} Mọi yêu cầu mở lại ca từ \texttt{completed} hoặc \texttt{cancelled} về \texttt{running} đều bị máy chủ từ chối bằng mã lỗi \texttt{ERR|\allowbreak{}INVALID\_TRANSITION}.
+\end{itemize}

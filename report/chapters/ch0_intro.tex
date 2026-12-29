@@ -1,0 +1,63 @@
+\chapter*{MỞ ĐẦU}
+\addcontentsline{toc}{chapter}{MỞ ĐẦU}
+
+\section*{Bối cảnh và lý do chọn đề tài}
+\addcontentsline{toc}{section}{Bối cảnh và lý do chọn đề tài}
+
+Trong môi trường đào tạo đại học, nhu cầu tổ chức kiểm tra định kỳ và luyện tập trắc nghiệm trên mạng nội bộ (LAN) tại phòng máy ngày càng phổ biến. Hình thức thi trên giấy truyền thống tốn nhiều thời gian in ấn, phát đề, chấm bài và tổng hợp điểm; đồng thời khó tạo ra bộ đề ngẫu nhiên khác nhau cho từng thí sinh nhằm hạn chế gian lận. Ngược lại, các nền tảng thi trực tuyến xây dựng trên giao thức web thường che giấu toàn bộ cơ chế giao tiếp mạng bên dưới framework, ít phù hợp để rèn luyện trực tiếp kỹ năng lập trình mạng ở tầng giao vận (TCP Socket) trong học phần \textbf{IT4062 -- Thực hành Lập trình mạng}.
+
+Xuất phát từ thực tế đó, nhóm lựa chọn xây dựng hệ thống \textbf{SOICTest} -- ứng dụng thi và luyện tập trắc nghiệm trực tuyến theo mô hình \textbf{Client--Server} chạy trực tiếp trên giao thức TCP thuần. Phía máy chủ (Server) được cài đặt bằng ngôn ngữ C nhằm kiểm soát chặt chẽ vòng đời kết nối socket, bộ đệm truyền nhận và khả năng phục vụ đồng thời nhiều thí sinh; phía máy khách (Client) sử dụng Python và PyQt6 để cung cấp giao diện đồ họa thân thiện, trực quan cho cả ba nhóm người dùng.
+
+\section*{Mục tiêu và phạm vi đề tài}
+\addcontentsline{toc}{section}{Mục tiêu và phạm vi đề tài}
+
+Đề tài hướng tới bốn mục tiêu chính sau:
+\begin{enumerate}
+  \item \textbf{Làm chủ giao tiếp mạng TCP:} Tự thiết kế giao thức tầng ứng dụng dạng dòng văn bản, xử lý triệt để hiện tượng dính gói/cắt gói trên luồng byte TCP, hỗ trợ truyền tệp ảnh minh họa nhị phân và phục vụ đồng thời hàng trăm kết nối mà không cần tạo luồng riêng cho từng máy khách.
+  \item \textbf{Đáp ứng đầy đủ nghiệp vụ thi và luyện tập:} Bao quát toàn bộ chu trình từ đăng ký -- phê duyệt tài khoản, quản lý môn học/chương học và ngân hàng câu hỏi, cấu hình đề thi (thi thật và luyện tập), tạo phòng thi, mở/đóng/hủy ca thi, giám sát tiến độ làm bài, chấm điểm tự động đến thống kê phổ điểm và xuất báo cáo.
+  \item \textbf{Bảo đảm tính công bằng và toàn vẹn dữ liệu:} Đề thi được bốc ngẫu nhiên riêng cho từng thí sinh theo tiêu chí độ khó và cân bằng chương; đáp án lưu tức thì khi thí sinh lựa chọn để giảm thiểu rủi ro mất bài khi gián đoạn kết nối; mọi quyền hạn và đáp án đúng đều được kiểm soát tập trung tại máy chủ.
+  \item \textbf{Kiểm chứng thực nghiệm:} Xây dựng bộ kiểm thử tích hợp tự động và kịch bản đánh giá hiệu năng từ $10$ đến $500$ kết nối đồng thời để xác minh độ ổn định, độ trễ phản hồi và băng thông phục vụ của máy chủ.
+\end{enumerate}
+
+Trong phạm vi bài tập lớn, hệ thống tập trung vận hành trong mạng nội bộ (LAN) hoặc máy cục bộ qua cổng TCP \texttt{9090}, sử dụng cơ sở dữ liệu quan hệ nhúng SQLite. Các cơ chế nâng cao cấp hạ tầng triển khai thực tế như mã hóa đường truyền TLS/SSL hay phân tán nhiều máy chủ được trình bày trong phần hướng phát triển.
+
+\section*{Cấu trúc báo cáo}
+\addcontentsline{toc}{section}{Cấu trúc báo cáo}
+
+Nội dung báo cáo được tổ chức theo trình tự từ tổng quan nghiệp vụ đến chi tiết kỹ thuật và kiểm chứng thực nghiệm:
+\begin{itemize}
+  \item \textbf{Chương 1 -- Phân tích bài toán và đặc tả yêu cầu:} Xác định các tác nhân, luồng nghiệp vụ, hệ thống biểu đồ Use Case phân rã theo vai trò, đặc tả chi tiết các ca sử dụng cốt lõi và yêu cầu phi chức năng.
+  \item \textbf{Chương 2 -- Thiết kế kiến trúc hệ thống và giao thức mạng:} Trình bày theo mức trừu tượng tăng dần từ kiến trúc khái niệm, kiến trúc thành phần nội bộ, cơ chế đóng gói bản tin TCP, đặc tả 41 lệnh nghiệp vụ (44 định danh), các sơ đồ tuần tự cốt lõi đến thuật toán bốc đề ngẫu nhiên và vòng đời ca thi.
+  \item \textbf{Chương 3 -- Thiết kế cơ sở dữ liệu:} Mô tả lược đồ quan hệ thực thể (ERD), từ điển dữ liệu 18 bảng, ràng buộc toàn vẹn và cơ chế cập nhật cấu trúc (migration) an toàn.
+  \item \textbf{Chương 4 -- Cài đặt và giao diện người dùng:} Tổng hợp công cụ, phiên bản thực nghiệm (phân định phần tự cài đặt và thư viện ngoài), cấu trúc mã nguồn, các trích đoạn code tiêu biểu ở cả Server C lẫn Client PyQt6 (\texttt{QThread Worker}) và hình ảnh giao diện thực tế.
+  \item \textbf{Chương 5 -- Kiểm thử và đánh giá hiệu năng:} Trình bày kết quả kiểm thử chức năng tự động, kiểm thử thực tế đa máy qua mạng LAN và phân tích độ trễ/băng thông thực đo ở quy mô $10 \rightarrow 500$ kết nối đồng thời.
+  \item \textbf{Chương 6 -- Các bài toán kỹ thuật và giải pháp nổi bật:} Phân tích sâu lý do thiết kế và cách nhóm giải quyết bốn bài toán khó của hệ thống.
+  \item \textbf{Chương 7 -- Kết luận và hướng phát triển:} Tổng kết kết quả đạt được, nhìn nhận các hạn chế hiện tại và đề xuất hướng cải tiến tiếp theo.
+  \item \textbf{Phụ lục A:} Bảng đối chiếu tiêu chí đánh giá học phần IT4062 với từng thành viên, tệp mã nguồn, bằng chứng kiểm chứng và hướng dẫn biên dịch, chạy lại kiểm thử.
+\end{itemize}
+
+\section*{Phân công nhiệm vụ thành viên}
+\addcontentsline{toc}{section}{Phân công nhiệm vụ thành viên}
+
+Bảng~\ref{tab:team_roles} bám sát đúng danh sách nhiệm vụ chính và điểm số trên bảng phân công của Nhóm 5 (riêng các chức năng nâng cao được tách thành dòng riêng ở cuối bảng để thuận tiện theo dõi và chấm điểm).
+
+\begin{table}[htbp]
+\centering
+\caption{Phân công nhiệm vụ chính và chức năng nâng cao của Nhóm 5.}
+\label{tab:team_roles}
+\small
+\renewcommand{\arraystretch}{1.26}
+\begin{tabularx}{\textwidth}{|c|>{\raggedright\arraybackslash}p{3.0cm}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}p{3.9cm}|}
+\hline
+\textbf{STT} & \textbf{Thành viên} & \textbf{Nhiệm vụ chính (theo bảng phân công)} & \textbf{Chức năng nâng cao} \\ \hline
+1 & Lương Quý Hiếu \newline \small(20235711) &
+Ghi log trong hệ thống; Nộp bài và chấm điểm; Lưu trữ thông tin bài thi + đồ thị; Xử lí truyền dòng; Cài đặt cơ chế vào/ra socket trên server; Xem kết quả thi của các phòng thi; Giao diện đồ họa (phần thống kê). &
+Chức năng bổ sung ảnh trong câu hỏi (\texttt{UPLOAD\_\allowbreak{}IMAGE} / \texttt{GET\_\allowbreak{}IMAGE}). \\ \hline
+2 & Trần Minh Hiển \newline \small(20235706) &
+Đăng ký và quản lý tài khoản; Đăng nhập và quản lý phiên; Kiểm soát quyền truy cập; Phân loại câu hỏi theo độ khó; Tham gia chế độ Luyện tập; Quản lý ngân hàng câu hỏi; Giao diện đồ họa (xác thực, quản trị, ngân hàng đề \& ca thi). &
+Phạm vi chương, ma trận độ khó \& chia đều chương; thuật toán bốc đề 3 bước; xem lại từ bản chụp \texttt{practice\_\allowbreak{}reviews}; migration CSDL. \\ \hline
+3 & Nguyễn Xuân Hưng \newline \small(20235742) &
+Tạo phòng thi; Xem danh sách phòng thi; Tham gia vào phòng thi; Bắt đầu bài thi; Thay đổi phương án trả lời trước đó; Giao diện đồ họa (phòng thi, phòng chờ, làm bài). &
+Giám sát tiến độ kíp thi trực tuyến; tự động đóng ca thi thật hết giờ; lịch sử luyện tập phân trang. \\ \hline
+\end{tabularx}
+\end{table}

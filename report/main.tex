@@ -1,0 +1,117 @@
+% !TEX program = xelatex
+% =============================================================================
+% BÁO CÁO BÀI TẬP LỚN HỌC PHẦN IT4062 - THỰC HÀNH LẬP TRÌNH MẠNG
+% Đề tài: SOICTest - Hệ thống thi trắc nghiệm trực tuyến qua TCP Socket
+% Biên dịch bằng XeLaTeX (khuyến nghị trên Overleaf: Menu -> Compiler -> XeLaTeX)
+% =============================================================================
+\documentclass[12pt, a4paper, oneside]{report}
+
+\input{preamble}
+
+\begin{document}
+
+% =============================================================================
+% TRANG BÌA CHUẨN ĐẠI HỌC BÁCH KHOA HÀ NỘI (KHUNG ĐÔI TRUYỀN THỐNG)
+% =============================================================================
+\begin{titlepage}
+  \begin{tikzpicture}[remember picture, overlay]
+    \draw[line width=2.2pt, color=InkDark]
+      ($(current page.north west) + (2.0cm, -1.8cm)$)
+      rectangle
+      ($(current page.south east) + (-1.5cm, 1.8cm)$);
+    \draw[line width=0.7pt, color=InkDark]
+      ($(current page.north west) + (2.15cm, -1.95cm)$)
+      rectangle
+      ($(current page.south east) + (-1.65cm, 1.95cm)$);
+  \end{tikzpicture}
+
+  \centering
+  \vspace*{0.4cm}
+  {\fontsize{13}{16}\selectfont\bfseries ĐẠI HỌC BÁCH KHOA HÀ NỘI\par}
+  \vspace{0.15cm}
+  {\fontsize{13}{16}\selectfont\bfseries TRƯỜNG CÔNG NGHỆ THÔNG TIN VÀ TRUYỀN THÔNG\par}
+  \vspace{0.35cm}
+  \rule{5cm}{0.6pt}
+
+  \vspace{1.8cm}
+  {\fontsize{15}{19}\selectfont\bfseries BÁO CÁO BÀI TẬP LỚN\par}
+  \vspace{0.3cm}
+  {\fontsize{12}{16}\selectfont HỌC PHẦN: IT4062 -- THỰC HÀNH LẬP TRÌNH MẠNG\par}
+  \vspace{0.15cm}
+  {\fontsize{12}{16}\selectfont MÃ LỚP: 171154\par}
+
+  \vspace{1.6cm}
+  {\fontsize{13}{17}\selectfont\bfseries ĐỀ TÀI\par}
+  \vspace{0.4cm}
+  {\fontsize{20}{26}\selectfont\bfseries\color{NavyDark} SOICTEST -- HỆ THỐNG THI TRẮC NGHIỆM TRỰC TUYẾN QUA TCP SOCKET\par}
+
+  \vspace{2.2cm}
+  \begin{tabular}{@{}l@{\hspace{0.8cm}}l@{}}
+    \textbf{Giảng viên hướng dẫn:} & Đỗ Quốc Khánh \\[6pt]
+    \textbf{Nhóm thực hiện:}       & Nhóm 5 \\[6pt]
+  \end{tabular}
+
+  \vspace{0.6cm}
+  \renewcommand{\arraystretch}{1.35}
+  \begin{tabular}{|c|l|c|}
+    \hline
+    \textbf{STT} & \textbf{Họ và tên} & \textbf{MSSV} \\ \hline
+    1 & Lương Quý Hiếu    & 20235711 \\ \hline
+    2 & Trần Minh Hiển    & 20235706 \\ \hline
+    3 & Nguyễn Xuân Hưng  & 20235742 \\ \hline
+  \end{tabular}
+
+  \vfill
+  {\fontsize{12}{15}\selectfont\bfseries Hà Nội, tháng 12 năm 2026\par}
+  \vspace*{0.4cm}
+\end{titlepage}
+
+% =============================================================================
+% PHẦN ĐẦU: LỜI CẢM ƠN, TÓM TẮT (VI), MỤC LỤC, DANH MỤC HÌNH/BẢNG & THUẬT NGỮ
+% =============================================================================
+\pagenumbering{roman}
+\input{chapters/front_matter}
+\clearpage
+\tableofcontents
+\clearpage
+\listoffigures
+\clearpage
+\listoftables
+\clearpage
+
+% =============================================================================
+% PHẦN NỘI DUNG CHÍNH
+% =============================================================================
+\pagenumbering{arabic}
+\setcounter{page}{1}
+
+\input{chapters/ch0_intro}
+\input{chapters/ch1_analysis}
+\input{chapters/ch2_network}
+\input{chapters/ch3_database}
+\input{chapters/ch4_impl}
+\input{chapters/ch5_testing}
+\input{chapters/ch6_solutions}
+\input{chapters/ch6_conclusion}
+
+% =============================================================================
+% TÀI LIỆU THAM KHẢO
+% =============================================================================
+\clearpage
+\phantomsection
+\addcontentsline{toc}{chapter}{TÀI LIỆU THAM KHẢO}
+\begin{thebibliography}{9}
+  \bibitem{beej} Brian ``Beej Jorgensen'' Hall, \textit{Beej's Guide to Network Programming -- Using Internet Sockets}, 2024.
+  \bibitem{stevens} W. Richard Stevens, Bill Fenner, Andrew M. Rudoff, \textit{UNIX Network Programming, Volume 1: The Sockets Networking API}, 3rd Edition, Addison-Wesley.
+  \bibitem{rfc9293} Wesley M. Eddy (Ed.), \textit{Transmission Control Protocol (TCP)}, RFC 9293, IETF, 2022.
+  \bibitem{rfc8259} Tim Bray, \textit{The JavaScript Object Notation (JSON) Data Interchange Format}, RFC 8259, IETF, 2017.
+  \bibitem{sqlite} SQLite Consortium, \textit{SQLite Documentation: Write-Ahead Logging (WAL) \& Prepared Statements}, \url{https://www.sqlite.org/docs.html}.
+  \bibitem{pyqt6} Riverbank Computing, \textit{PyQt6 Reference Guide}, \url{https://www.riverbankcomputing.com/static/Docs/PyQt6/}.
+\end{thebibliography}
+
+% =============================================================================
+% PHỤ LỤC
+% =============================================================================
+\input{chapters/appendix_rubric}
+
+\end{document}

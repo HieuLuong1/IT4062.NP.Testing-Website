@@ -1,0 +1,37 @@
+\chapter{Kết luận và hướng phát triển}
+
+\section{Kết quả đạt được}
+
+Sau quá trình phân tích, thiết kế, cài đặt và kiểm thử thực nghiệm, nhóm đã hoàn thiện hệ thống thi và luyện tập trắc nghiệm trực tuyến \textbf{SOICTest} đáp ứng đầy đủ các mục tiêu đặt ra ban đầu cũng như các yêu cầu trọng tâm của học phần \textbf{IT4062 -- Thực hành Lập trình mạng}:
+
+\begin{itemize}
+  \item \textbf{Hạ tầng mạng TCP thuần vững chắc:} Xây dựng thành công máy chủ C11 sử dụng cơ chế vào/ra đa kết nối không chặn \texttt{poll()} với tối đa \texttt{600} kết nối; xử lý triệt để hiện tượng dính gói/cắt gói thông qua bộ đệm 64\,KB và cơ chế truyền dòng \texttt{\textbackslash n}, đồng thời hỗ trợ truyền tệp ảnh minh họa nhị phân nguyên bản tối đa 2\,MB qua chế độ \texttt{binaryMode}.
+  \item \textbf{Giao thức tầng ứng dụng rõ ràng và an toàn:} Thiết kế và triển khai hoàn chỉnh 41 lệnh nghiệp vụ (44 định danh) theo 4 dạng bản tin phù hợp từng loại dữ liệu; bảo vệ giao thức bằng kiểm tra ký tự phân cách cấm, kiểm tra tên tệp an toàn và ẩn tuyệt đối đáp án đúng trong chế độ thi thật.
+  \item \textbf{Nghiệp vụ thi và luyện tập toàn diện:} Hoàn thiện đầy đủ các phân hệ cho cả ba vai trò (Admin, Giảng viên, Sinh viên), nổi bật là quản lý phiên đơn thiết bị và khóa/ngắt phiên trực tuyến, ngân hàng câu hỏi phân cấp môn--chương kèm ảnh và quyền sở hữu, cấu hình đề thi phân bổ độ khó/chia đều chương, thuật toán bốc câu hỏi ngẫu nhiên 3 bước, lưu đáp án tức thì, giám sát tiến độ kíp thi, bản chụp xem lại luyện tập \texttt{practice\_\allowbreak{}reviews}, thống kê phổ điểm và xuất báo cáo CSV/PNG.
+  \item \textbf{Cơ sở dữ liệu nhất quán và giao diện trực quan:} Thiết kế lược đồ 18 bảng SQLite ở chế độ WAL kèm khóa ngoại nghiêm ngặt và quy trình migration tự động an toàn; xây dựng ứng dụng PyQt6 tách luồng mạng qua các lớp \texttt{QThread Worker} giúp giao diện mượt mà và hỗ trợ đầy đủ tiếng Việt UTF-8.
+  \item \textbf{Kiểm chứng bằng số liệu thực đo:} Đạt 23/23 ca kiểm thử tích hợp tự động (100\%), chạy ổn định đa máy qua mạng LAN và vượt qua bài kiểm tra áp lực 500 kết nối đồng thời với 0\% lỗi (độ trễ trung bình $56{,}5$\,ms, P95 $132{,}0$\,ms).
+\end{itemize}
+
+\section{Hạn chế còn tồn tại}
+
+Nhìn nhận một cách khách quan, hệ thống vẫn còn một số điểm hạn chế nhất định trong phạm vi bài tập lớn:
+
+\begin{enumerate}
+  \item \textbf{Chưa mã hóa kênh truyền ở tầng giao vận:} Dữ liệu trao đổi qua TCP hiện ở dạng văn bản rõ (dù mật khẩu đã được băm SHA-256 trước khi gửi). Trong môi trường mạng không tin cậy, gói tin vẫn có thể bị nghe lén nếu chưa bọc lớp mã hóa TLS/SSL.
+  \item \textbf{Cơ chế băm mật khẩu chưa có muối (salt) riêng:} Việc dùng SHA-256 thuần phía máy khách giúp che mật khẩu trên đường truyền nhưng chưa đạt tiêu chuẩn lưu trữ mật khẩu hiện đại như Argon2 hoặc bcrypt kèm salt ngẫu nhiên phía máy chủ.
+  \item \textbf{Ghi nhật ký chưa đối xứng hai chiều:} Tệp \texttt{server.log} hiện ghi đầy đủ các lệnh nhận vào (\texttt{CMD\_\allowbreak{}RECV}) và sự kiện kết nối, nhưng chưa ghi tập trung chiều phản hồi (\texttt{CMD\_\allowbreak{}RESP}) cho mọi lệnh nghiệp vụ để thuận tiện truy vết hậu kiểm.
+  \item \textbf{Tác vụ I/O nặng vẫn nằm trên vòng lặp đơn luồng:} Khi truyền tải đồng thời nhiều tệp ảnh lớn (gần ngưỡng 2\,MB) hoặc truy vấn thống kê phòng thi có dữ liệu rất lớn, vòng lặp \texttt{poll()} đơn luồng có thể chịu ảnh hưởng cục bộ tới độ trễ của các kết nối khác.
+  \item \textbf{Chưa có lớp chống gian lận mức hệ điều hành:} Ứng dụng mới kiểm soát đăng nhập đơn thiết bị, ẩn đáp án đúng và ghi nhận sự kiện vi phạm cơ bản, chưa khóa chuyển cửa sổ hay giám sát tiến trình ngoài ứng dụng.
+\end{enumerate}
+
+\section{Hướng phát triển}
+
+Từ những hạn chế nêu trên, nhóm đề xuất năm hướng mở rộng khả thi để nâng cấp SOICTest thành sản phẩm sẵn sàng triển khai rộng rãi:
+
+\begin{itemize}
+  \item \textbf{Tích hợp bảo mật TLS/SSL (OpenSSL):} Bọc toàn bộ socket TCP trong phiên TLS và chuyển sang xác thực mật khẩu bằng \texttt{bcrypt}/\texttt{Argon2} kèm salt sinh ngẫu nhiên tại máy chủ.
+  \item \textbf{Hoàn thiện hệ thống nhật ký và kiểm toán:} Bổ sung ghi log đối xứng Request--Response (che các trường nhạy cảm như mật khẩu và nội dung đáp án đúng) kèm cơ chế xoay vòng tệp nhật ký (\textit{log rotation}) theo dung lượng/ngày.
+  \item \textbf{Tối ưu khả năng mở rộng:} Chuyển sang \texttt{epoll()} (trên Linux) kết hợp nhóm luồng phụ (\textit{thread pool}) dành riêng cho các tác vụ đọc/ghi tệp ảnh lớn và xuất báo cáo nặng, giữ vòng lặp sự kiện chính luôn phản hồi nhanh.
+  \item \textbf{Mở rộng nghiệp vụ khảo thí:} Hỗ trợ nhập/xuất ngân hàng câu hỏi hàng loạt từ tệp Excel/CSV hoặc định dạng GIFT/Moodle, bổ sung câu hỏi có công thức toán học và cơ chế chống gian lận nâng cao (cảnh báo rời tiêu điểm cửa sổ, tự nộp bài khi vượt ngưỡng vi phạm).
+  \item \textbf{Chuẩn hóa bộ kiểm thử hồi quy theo thời gian động:} Nâng cấp toàn bộ các bộ kiểm thử cũ để sinh mốc thời gian ca thi tương đối so với thời điểm chạy, phục vụ tích hợp liên tục (CI/CD) trên GitHub Actions mỗi khi có thay đổi mã nguồn.
+\end{itemize}

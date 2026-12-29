@@ -1,0 +1,66 @@
+% =============================================================================
+% File: report/chapters/front_matter.tex
+% Phần đầu báo cáo chuẩn BTL ĐHBK Hà Nội (Lời cảm ơn, Tóm tắt VI, Thuật ngữ)
+% =============================================================================
+
+\chapter*{LỜI CẢM ƠN}
+\addcontentsline{toc}{chapter}{LỜI CẢM ƠN}
+
+Trước hết, nhóm chúng em xin gửi lời cảm ơn chân thành tới giảng viên hướng dẫn \textbf{Đỗ Quốc Khánh}, người đã tận tình định hướng, góp ý chi tiết về cách thiết kế giao thức, tổ chức kiểm thử và xây dựng báo cáo trong suốt học phần \textbf{Thực hành Lập trình mạng (IT4062)} tại Trường Công nghệ Thông tin và Truyền thông, Đại học Bách khoa Hà Nội.
+
+Nhóm cũng xin gửi lời cảm ơn tới các thầy cô trong Trường Công nghệ Thông tin và Truyền thông đã xây dựng chương trình học gắn chặt giữa lý thuyết mạng máy tính và thực hành lập trình hệ thống, tạo điều kiện để chúng em rèn luyện tư duy thiết kế mô hình Client--Server, xử lý luồng byte TCP, quản lý đồng thời và làm việc nhóm theo quy trình chuyên nghiệp.
+
+Trong quá trình thực hiện bài tập lớn \textbf{SOICTest}, dù cả ba thành viên đã nỗ lực hết sức từ khâu phân tích nghiệp vụ, cài đặt máy chủ C và giao diện PyQt6 đến kiểm thử chịu tải và biên soạn báo cáo, sản phẩm vẫn khó tránh khỏi những thiếu sót nhất định. Nhóm rất mong nhận được ý kiến đóng góp quý báu từ thầy để tiếp tục hoàn thiện hệ thống trong thời gian tới.
+
+\begin{flushright}
+\textit{Hà Nội, tháng 12 năm 2026}\\
+\textbf{Đại diện Nhóm 5}\\
+Lương Quý Hiếu -- Trần Minh Hiển -- Nguyễn Xuân Hưng
+\end{flushright}
+
+\clearpage
+\chapter*{TÓM TẮT NỘI DUNG}
+\addcontentsline{toc}{chapter}{TÓM TẮT NỘI DUNG}
+
+Bài tập lớn \textbf{SOICTest} giải quyết bài toán tổ chức thi và luyện tập trắc nghiệm trực tuyến trong mạng nội bộ phòng máy (LAN) theo kiến trúc \textbf{Client--Server} chạy trực tiếp trên giao thức TCP thuần, không sử dụng web framework hay khung xử lý mạng cấp cao nhằm thể hiện rõ bản chất của học phần \textbf{IT4062 -- Thực hành Lập trình mạng}.
+
+Phía máy chủ được xây dựng bằng ngôn ngữ \textbf{C chuẩn C11} trên nền POSIX Socket, sử dụng vòng lặp chờ đa kênh không chặn \texttt{poll()} đơn luồng để quản lý tối đa \texttt{600} kết nối đồng thời trên cổng \texttt{9090}. Tầng truyền thông tự xử lý hiện tượng dính gói/cắt gói thông qua bộ đệm riêng 64\,KB kết thúc bằng ký tự xuống dòng \texttt{\textbackslash n}, đồng thời hỗ trợ chuyển sang chế độ nhị phân (\texttt{binaryMode}) để truyền nguyên vẹn tệp ảnh minh họa tối đa 2\,MB trên cùng kết nối TCP. Giao thức tầng ứng dụng gồm 41 lệnh nghiệp vụ (44 định danh có tính bí danh tương thích ngược) phân chia theo 4 dạng bản tin: trường phẳng (\texttt{|\allowbreak}), đa cấp (\texttt{|\allowbreak}, \texttt{;}, \texttt{\~}, \texttt{,\allowbreak}), lai JSON và luồng nhị phân.
+
+Dữ liệu được lưu trữ bền vững bằng \textbf{SQLite3} (chế độ WAL, khóa ngoại nghiêm ngặt, \textit{prepared statement} chống SQL Injection) với lược đồ gồm 18 bảng và cơ chế migration tự động an toàn. Hệ thống phục vụ đầy đủ ba vai trò (Quản trị viên, Giảng viên, Sinh viên) với các điểm nhấn kỹ thuật gồm: kiểm soát phiên đăng nhập đơn thiết bị và cưỡng chế ngắt kết nối khi khóa tài khoản trực tuyến, thuật toán bốc câu hỏi ngẫu nhiên 3 bước (độ khó $\rightarrow$ chia đều chương $\rightarrow$ bốc bù) trong giao dịch nguyên tử \texttt{BEGIN IMMEDIATE}, lưu đáp án tức thì và bản chụp bất biến \texttt{practice\_\allowbreak{}reviews} cho lịch sử luyện tập.
+
+Phía máy khách sử dụng \textbf{Python và PyQt6}, tách biệt hoàn toàn tác vụ mạng khỏi luồng giao diện thông qua 6 lớp \texttt{QThread Worker}. Kết quả kiểm nghiệm cho thấy hệ thống vượt qua \textbf{23/23 ca kiểm thử tích hợp tự động (100\%)}, vận hành ổn định đa máy qua mạng LAN và đáp ứng tải đồng loạt \textbf{500 máy khách} cùng gọi \texttt{START\_\allowbreak{}ATTEMPT} với tỉ lệ lỗi \textbf{0\%}, độ trễ trung bình \textbf{56,5\,ms} (P95: 132,0\,ms) và băng thông đạt đỉnh \textbf{7,98\,MB/s}.
+
+\medskip
+\noindent\textbf{Từ khóa:} Lập trình mạng, thi trắc nghiệm trực tuyến, TCP Socket, \texttt{poll()} non-blocking, đóng gói bản tin, SQLite WAL, PyQt6.
+
+\clearpage
+\chapter*{DANH MỤC THUẬT NGỮ VÀ TỪ VIẾT TẮT}
+\addcontentsline{toc}{chapter}{DANH MỤC THUẬT NGỮ VÀ TỪ VIẾT TẮT}
+
+\begin{table}[htbp]
+\centering
+\small
+\renewcommand{\arraystretch}{1.22}
+\begin{tabularx}{\textwidth}{|>{\bfseries}p{3.0cm}|>{\raggedright\arraybackslash}X|}
+\hline
+Thuật ngữ / Ký hiệu & Ý nghĩa \\ \hline
+ACID & Bốn tính chất bảo đảm giao dịch cơ sở dữ liệu: Nguyên tử (\textit{Atomicity}), Nhất quán (\textit{Consistency}), Cô lập (\textit{Isolation}), Bền vững (\textit{Durability}). \\ \hline
+CRUD & Bốn thao tác dữ liệu cơ bản: Tạo (\textit{Create}), Đọc (\textit{Read}), Sửa (\textit{Update}), Xóa (\textit{Delete}). \\ \hline
+CSV & Định dạng tệp văn bản phân cách bằng dấu phẩy (\textit{Comma-Separated Values}) dùng xuất bảng điểm. \\ \hline
+ERD & Sơ đồ quan hệ thực thể (\textit{Entity-Relationship Diagram}). \\ \hline
+FK / PK / UQ & Khóa ngoại (\textit{Foreign Key}) / Khóa chính (\textit{Primary Key}) / Ràng buộc duy nhất (\textit{Unique}). \\ \hline
+GUI & Giao diện đồ họa người dùng (\textit{Graphical User Interface}). \\ \hline
+I/O Multiplexing & Kỹ thuật giám sát đồng thời nhiều bộ mô tả tệp/socket trên một luồng duy nhất (như \texttt{select}, \texttt{poll}, \texttt{epoll}). \\ \hline
+JSON & Định dạng trao đổi dữ liệu văn bản có cấu trúc (\textit{JavaScript Object Notation}). \\ \hline
+LAN & Mạng cục bộ (\textit{Local Area Network}) trong phòng máy/lớp học. \\ \hline
+LF / CRLF & Ký tự xuống dòng (\texttt{\textbackslash n} / \texttt{\textbackslash r\textbackslash n}) đánh dấu kết thúc một bản tin văn bản. \\ \hline
+Non-blocking & Chế độ socket không chặn lời gọi \texttt{recv()}/\texttt{send()} khi bộ đệm tạm thời rỗng hoặc đầy. \\ \hline
+POSIX & Chuẩn giao diện lập trình hệ điều hành khả chuyển trên hệ UNIX/Linux. \\ \hline
+SHA-256 & Thuật toán hàm băm mật mã 256 bit dùng che mật khẩu trước khi truyền và lưu trữ. \\ \hline
+SQL & Ngôn ngữ truy vấn dữ liệu có cấu trúc (\textit{Structured Query Language}). \\ \hline
+TCP & Giao thức truyền vận hướng kết nối, tin cậy, đảm bảo thứ tự (\textit{Transmission Control Protocol}). \\ \hline
+TLS / SSL & Giao thức bảo mật mã hóa ở tầng giao vận (\textit{Transport Layer Security}). \\ \hline
+UTF-8 & Bảng mã ký tự Unicode hỗ trợ đầy đủ tiếng Việt có dấu. \\ \hline
+WAL & Cơ chế ghi nhật ký trước (\textit{Write-Ahead Logging}) giúp tăng an toàn và hiệu năng ghi trên SQLite. \\ \hline
+\end{tabularx}
+\end{table}
