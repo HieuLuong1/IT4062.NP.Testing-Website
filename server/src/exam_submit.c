@@ -27,6 +27,7 @@ void handleSubmitExam(sqlite3 *db, int user_id, const char *role, int attempt_id
         snprintf(resp, resp_size, "ERR|INVALID_ATTEMPT_ID");
         return;
     }
+    // Kiểm tra có tồn tại student đó hay không
     const char *sqlCheck = "select student_id, status from attempts where attempt_id = ?;";
     sqlite3_stmt *stmtCheck = NULL;
     if(sqlite3_prepare_v2(db, sqlCheck, -1, &stmtCheck, NULL) != SQLITE_OK){
@@ -55,7 +56,9 @@ void handleSubmitExam(sqlite3 *db, int user_id, const char *role, int attempt_id
     }
     sqlite3_finalize(stmtCheck);
     // Bắt đầu giao dịch nộp bài rồi chấm điểm
+    // Sử dụng giao dịch để đảm bảo dữ liệu trả về phải được chấm điểm đầy đủ không có lỗi ở giữa 
     sqlite3_exec(db, "BEGIN TRANSACTION;", NULL, NULL, NULL);
+    // Tải danh sách các câu hỏi của lượt thi của sinh viên hiện tại
     const char *sqlQuestion = "select aq.attempt_question_id, q.question_id, q.question_type from attempt_questions aq join questions q on aq.question_id = q.question_id where aq.attempt_id = ? order by aq.attempt_question_id asc;";
     sqlite3_stmt *stmtQuestion = NULL;
     if(sqlite3_prepare_v2(db, sqlQuestion, -1, &stmtQuestion, NULL) != SQLITE_OK){

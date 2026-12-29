@@ -500,6 +500,7 @@ class SessionQuestions(QWidget):
         """Chỉ gửi một yêu cầu mỗi lần; lưu hết hàng đợi trước khi SUBMIT_EXAM."""
         if self.suspended or self.worker is not None or self.closed_attempt or self.network is None:
             return
+        # Còn câu chưa lưu 
         if self.dirty:
             number = next(iter(self.dirty))
             payload = self.dirty[number].copy()

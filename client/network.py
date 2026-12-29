@@ -1157,12 +1157,21 @@ class NetworkClient:
             except ValueError:
                 pass
         code = parts[1] if len(parts) > 1 and parts[0] == "ERR" else ""
-        messages = {"ALREADY_SUBMITTED": "Lượt thi này đã được nộp trước đó.",
-                    "PERMISSION_DENIED": "Bạn không có quyền nộp lượt thi này.",
-                    "ATTEMPT_NOT_FOUND": "Không tìm thấy lượt làm bài."}
-        uncertain = code == "ALREADY_SUBMITTED" or code not in ("PERMISSION_DENIED", "ATTEMPT_NOT_FOUND", "INVALID_ATTEMPT_ID", "NO_QUESTIONS_FOUND")
-        return {"success": False, "uncertain": uncertain,
-                "message": messages.get(code, "Chưa xác nhận được kết quả nộp bài. Hãy kiểm tra kết quả trước khi thao tác tiếp.")}
+        already_submitted = code == "ALREADY_SUBMITTED"
+        messages = {
+            "ALREADY_SUBMITTED": "Lượt thi này đã được nộp trước đó.",
+            "PERMISSION_DENIED": "Bạn không có quyền nộp lượt thi này.",
+            "ATTEMPT_NOT_FOUND": "Không tìm thấy lượt làm bài.",
+        }
+        uncertain = already_submitted or code not in (
+            "PERMISSION_DENIED", "ATTEMPT_NOT_FOUND", "INVALID_ATTEMPT_ID", "NO_QUESTIONS_FOUND"
+        )
+        return {
+            "success": False,
+            "already_submitted": already_submitted,
+            "uncertain": uncertain,
+            "message": messages.get(code, "Chưa xác nhận được kết quả nộp bài. Hãy kiểm tra kết quả trước khi thao tác tiếp."),
+        }
 
     def list_practice_attempts(self, session_id, before=0):
         """Mỗi trang 20 lượt của chính tài khoản; dùng ID cuối để đọc trang cũ hơn."""
