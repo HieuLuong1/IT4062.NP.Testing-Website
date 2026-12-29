@@ -52,7 +52,7 @@ class AppController:
     def start(self):
         self.splash.show()
         self._center_window(self.splash)
-        QTimer.singleShot(500, self._init_network)
+        QTimer.singleShot(500, self._init_network) # Gọi connect để bắt tay 3 bước TCP
         QTimer.singleShot(2000, self._show_auth)
 
     def _init_network(self):
@@ -120,12 +120,12 @@ class AppController:
 
 
 def main():
-    app = QApplication(sys.argv)
+    app = QApplication(sys.argv) # Luồng giao diện chính của hệ thống
     # Hộp thoại mở thành cửa sổ riêng cũng nhận palette chung thay vì màu dark mode.
     apply_theme(app)
     controller = AppController()
     controller.start()
-    sys.exit(app.exec())
+    sys.exit(app.exec()) # Gọi vòng lặp while(1) để bắt sự kiện send với recv
 
 
 if __name__ == "__main__":

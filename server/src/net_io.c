@@ -3,6 +3,8 @@
 #include <sys/socket.h>
 #include <errno.h>
 
+static unsigned long gReqSeq = 0;
+
 void sessionReset(ClientSession *client){
     // Nếu không tồn tại client hoặc *client = NULL
     if(!client) return; 
@@ -75,10 +77,11 @@ int flushOut(ClientSession *client){
 
 int queueLine(ClientSession *client, const char *line){
     if(!client || client->fd < 0 || !line) return -1;
-    int len = (int)strlen(line);
+    size_t len = strlen(line);
     // Bỏ dấu xuống dòng dư thừa
-    while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) len--;
+    while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) len--; 
     if (len == 0) return 0; // Không gửi dòng trống
+    // Nếu vượt quá độ dài bộ đệm, + 1 cho kí tự \n cần phải gửi đi nhằm kết thúc xâu response
     if (client->out_len + len + 1 > BUFFER_SIZE) return -1; // Tràn kho gửi
     if (len > 0) {
         memcpy(client->out_buf + client->out_len, line, (size_t)len);
@@ -94,6 +97,8 @@ int sessionHandleStream(ClientSession *client){
     while(1){
         int space = BUFFER_SIZE - 1 - client->recv_len;
         if(space <= 0){
+            int uid = client->is_authenticated ? client->user_id : -1;
+            loggerWrite(LOG_WARN, "NET", client->fd, uid, "FRAME_ERROR", "ERR", "ERR|LINE_TOO_LONG");
             queueLine(client, "ERR|LINE_TOO_LONG");
             return -1;
         }
@@ -137,6 +142,8 @@ int sessionHandleStream(ClientSession *client){
                     client->bin_fp = NULL;
                     client->binaryMode = 0;
                     client->binaryRemaining = 0;
+                    int uid = client->is_authenticated ? client->user_id : -1;
+                    loggerWrite(LOG_ERROR, "NET", client->fd, uid, "UPLOAD_IMAGE", "ERR", "ERR|IMAGE_WRITE_FAILED");
                     if(queueLine(client, "ERR|IMAGE_WRITE_FAILED") < 0) return -1;
                     return -1;
                 }
@@ -155,6 +162,8 @@ int sessionHandleStream(ClientSession *client){
                     client->binaryMode = 0;
                     char ok_msg[320];
                     snprintf(ok_msg, sizeof(ok_msg), "OK|UPLOAD_IMAGE|%s", client->imageName);
+                    int uid = client->is_authenticated ? client->user_id : -1;
+                    loggerWrite(LOG_INFO, "NET", client->fd, uid, "UPLOAD_IMAGE", "OK", "%s", ok_msg);
                     client->imageName[0] = '\0';
                     if(queueLine(client, ok_msg) < 0) return -1;
                 }
@@ -168,9 +177,26 @@ int sessionHandleStream(ClientSession *client){
                 client->recv_buf[strcspn(client->recv_buf, "\r")] = '\0';
                 // Bỏ qua nếu là dòng rỗng. Nếu không thì bắt đầu xử lí giao thức
                 if(client->recv_buf[0] != '\0'){
+                    char req_id[24] = {0};
+                    snprintf(req_id, sizeof(req_id), "R%lu", ++gReqSeq);
+                    int uid_before = client->is_authenticated ? client->user_id : -1;
+                    loggerWrite(LOG_DEBUG, req_id, client->fd, uid_before, "CMD_RECV", "RECEIVED", "%s", client->recv_buf);
+
                     char resp[BUFFER_SIZE] = {0};
                     protocolDispatch(client, client->recv_buf, resp, sizeof(resp));
-                    if(resp[0] != '\0' && queueLine(client, resp) < 0) return -1;
+
+                    if(resp[0] != '\0'){
+                        int uid_after = client->is_authenticated ? client->user_id : -1;
+                        int qret = queueLine(client, resp);
+                        if(qret < 0){
+                            // Đẩy vào buffer lỗi hoặc socket gửi lỗi -> đóng slot luôn
+                            loggerWrite(LOG_ERROR, req_id, client->fd, uid_after, "CMD_RESP", "SEND_FAIL", "%s", resp);
+                            return -1;
+                        }
+                        LogLevel lvl = (strncmp(resp, "OK|", 3) == 0 || strncmp(resp, "PONG|", 5) == 0) ? LOG_INFO : LOG_WARN;
+                        const char *res_tag = (qret == 1) ? (lvl == LOG_INFO ? "OK" : "ERR") : "QUEUED";
+                        loggerWrite(lvl, req_id, client->fd, uid_after, "CMD_RESP", res_tag, "%s", resp);
+                    }
                 }
                 client->recv_len -= drop;
                 if(client->recv_len > 0){

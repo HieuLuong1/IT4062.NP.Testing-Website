@@ -83,7 +83,7 @@ class TeacherView(QWidget):
         self.tabs.addTab(self.question_bank, "Ngân hàng câu hỏi")
         self.exam_sessions = ExamSessionPanel(network)
         self.tabs.addTab(self.exam_sessions, "Đề thi && Ca thi")
-        self.tabs.currentChanged.connect(self._on_tab_changed)
+        self.tabs.currentChanged.connect(self._on_tab_changed) # Kết nối khi bấm vào các nút trên
         # Chỉ nối điều hướng vào các widget/API sẵn có của hai tab.
         self._pending_session_room = None
         self._pending_stats_code = None
@@ -106,7 +106,7 @@ class TeacherView(QWidget):
 
         self.room_combo = QComboBox()
         self.room_combo.setMinimumWidth(340)
-        self.room_combo.currentIndexChanged.connect(self._on_room_selected)
+        self.room_combo.currentIndexChanged.connect(self._on_room_selected) # Gọi đến hàm on_room_selected
         top_bar.addWidget(self.room_combo)
 
         top_bar.addWidget(QLabel("Lọc ca thi:"))
@@ -206,8 +206,8 @@ class TeacherView(QWidget):
         room_data = self.room_combo.itemData(index)
         if not room_data or self.network is None or self.detail_worker is not None:
             return
-        self.detail_worker = LoadRoomDetailWorker(self.network, room_data["room_code"], self)
-        self.detail_worker.completed.connect(self._on_room_detail_loaded)
+        self.detail_worker = LoadRoomDetailWorker(self.network, room_data["room_code"], self) # Với mã code truyền vào, ta gọi đến hàm network để gửi tin nhắn
+        self.detail_worker.completed.connect(self._on_room_detail_loaded) 
         self.detail_worker.finished.connect(self._clear_detail_worker)
         self.detail_worker.start()
 

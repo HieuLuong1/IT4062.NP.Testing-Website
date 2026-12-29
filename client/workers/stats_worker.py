@@ -21,4 +21,4 @@ class LoadRoomDetailWorker(QThread):
         self.room_code = room_code
 
     def run(self):
-        self.completed.emit(self.network.export_room_detail(self.room_code))
+        self.completed.emit(self.network.export_room_detail(self.room_code)) # Gọi đến hàm gửi câu lệnh ở network

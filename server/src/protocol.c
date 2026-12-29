@@ -45,7 +45,7 @@ static int splitFields(char *str, char delim, char *fields[], int maxFields){
 void protocolDispatch(ClientSession *client, const char *line, char *resp, size_t resp_size){
     if(!client || !line || !resp || resp_size == 0) return; 
     int uid = client->is_authenticated ? client->user_id : -1; 
-    loggerWrite(LOG_DEBUG, "REQ", client->fd, uid, "CMD_RECV", "RECEIVED", "%s", line);
+    //loggerWrite(LOG_DEBUG, "REQ", client->fd, uid, "CMD_RECV", "RECEIVED", "%s", line);
     resp[0] = '\0';
     if (resp_size > INT_MAX) return;
 

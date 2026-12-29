@@ -28,7 +28,7 @@ void loggerWrite(LogLevel level, const char *req_id, int fd, int uid, const char
     fprintf(log_file, "[%s] [%s] [req_id: %s] [fd: %d] [uid: %d] [event: %s] ", 
         time_str, 
         level_str[level], 
-        req_id ? req_id : "N/A", // Vấn đề của
+        req_id ? req_id : "N/A", // Thuộc yêu cầu 
         fd, // Kết nối socket liên quan
         uid, // Người dùng liên quan 
         event ? event : "N/A");

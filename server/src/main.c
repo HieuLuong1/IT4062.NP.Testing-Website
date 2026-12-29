@@ -10,6 +10,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <poll.h> // Sử dụng cơ chế poll thay vì select 
+#include <signal.h> // Xử lí sigpipe
 
 #include "server.h"
 #include "net_io.h"
@@ -33,13 +34,13 @@ static int setNonBlocking(int fd){
 static void closeClientSlot(struct pollfd *g_pfds, int slotIdx, const char *reason){
     int fd = g_pfds[slotIdx + 1].fd; 
     if(fd >= 0){
-        printf("DISCONNECT fd = %d reason = %s", slotIdx, reason); 
+        printf("DISCONNECT fd = %d reason = %s\n", fd, reason); 
         close(fd);
         g_pfds[slotIdx + 1].fd = -1;
         g_pfds[slotIdx + 1].revents = 0; 
     }
     int uid = g_clients[slotIdx].is_authenticated ? g_clients[slotIdx].user_id : -1;
-    loggerWrite(LOG_INFO, "NET", fd, uid, "CLIENT_DISCONNECT", "OK", "DISCONNECT fd = %d reason = %s", slotIdx, reason);
+    loggerWrite(LOG_INFO, "NET", fd, uid, "CLIENT_DISCONNECT", "OK", "DISCONNECT fd = %d reason = %s", fd, reason);
     sessionReset(&g_clients[slotIdx]); // Xóa trạng thái đăng nhập, set fd = -1 đối với client ở vị trí đó 
     g_last_active[slotIdx] = 0; 
 }
@@ -67,6 +68,7 @@ void client_disconnect_by_user_id(int user_id, const char* reason){
 }
 
 int main(int argc, char *argv[]){
+    signal(SIGPIPE, SIG_IGN);
     int port = (argc > 1) ? atoi(argv[1]) : DEFAULT_PORT; 
     for(int i = 0; i < MAX_CLIENTS; i++){
         sessionReset(&g_clients[i]);
@@ -201,11 +203,16 @@ int main(int argc, char *argv[]){
             }
             // Nếu client gửi tín hiệu POLLOUT
             if(g_pfds[i + 1].fd >= 0 && (g_pfds[i + 1].revents & POLLOUT)){
-                if(flushOut(&g_clients[i]) < 0){
-                    loggerWrite(LOG_WARN, "NET", g_clients[i].fd, g_clients[i].is_authenticated ? g_clients[i].user_id : -1, "SEND_FLUSH", "FAIL", "Error flushing output");
+                int fret = flushOut(&g_clients[i]);
+                int uid = g_clients[i].is_authenticated ? g_clients[i].user_id : -1;
+                if(fret < 0){
+                    loggerWrite(LOG_WARN, "NET", g_clients[i].fd, uid, "SEND_FLUSH", "FAIL", "Error flushing output");
                     closeClientSlot(g_pfds, i, "Error flushing output");
-                } else {
+                } else if(fret == 1) {
+                    loggerWrite(LOG_INFO, "NET", g_clients[i].fd, uid, "SEND_FLUSH", "OK", "Flushed remaining output buffer");
                     g_last_active[i] = now;
+                } else {
+                    g_last_active[i] = now; // Vẫn còn đang gửi dở (EAGAIN), chờ POLLOUT lượt sau
                 }
             }
         }

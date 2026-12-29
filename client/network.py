@@ -18,6 +18,28 @@ class NetworkClient:
         self.port = port
         self.sock = None
         self._recv_buffer = b""
+        # Tạo file log riêng cho mỗi cửa sổ client theo PID
+        os.makedirs("logs", exist_ok=True)
+        now = datetime.now().strftime("%Y%m%d_%H%M%S")
+        self._log_path = f"logs/client_{now}_pid{os.getpid()}.log"
+        self._log_lock = threading.Lock() # Do sử dụng cơ chế đa luồng, ta đặt khóa để tránh ghi đè cùng lúc vào file log ở bên phía client 
+
+    def _log(self, tag: str, msg: str):
+        # 1. Nếu là lệnh đăng nhập hoặc đăng ký thì che mật khẩu
+        if msg.startswith("LOGIN|") or msg.startswith("REGISTER|"):
+            parts = msg.split("|")       # Cắt chuỗi theo dấu | thành danh sách
+            if len(parts) >= 3:          # Nếu có từ 3 phần trở lên (Lệnh | Email | Mật khẩu)
+                parts[2] = "***"         # Đổi phần mật khẩu (vị trí số 2) thành ***
+            msg = "|".join(parts)        # Ghép các phần lại thành 1 chuỗi bằng dấu |
+
+        # 2. Lấy thời gian hiện tại và ghép thành 1 dòng log hoàn chỉnh
+        time_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        line = f"[{time_str}] [{tag}] {msg}\n"
+
+        # 3. Khóa lại để ghi nối vào cuối file log (tránh 2 luồng ghi đè nhau)
+        with self._log_lock:
+            with open(self._log_path, "a", encoding="utf-8") as f:
+                f.write(line)
 
     def connect(self) -> bool:
         """Mở socket TCP IPv4 tới host/port và đặt timeout 5 giây.
@@ -28,12 +50,15 @@ class NetworkClient:
             self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             self.sock.settimeout(5.0)
             self.sock.connect((self.host, self.port))
+            self._log("CONNECT", f"OK {self.host}:{self.port}")
             return True
         except Exception as e:
-            print(f"[Network] Không thể kết nối tới server {self.host}:{self.port} - {e}")
+            self._log("CONNECT", f"FAIL {self.host}:{self.port} - {e}")
             self.sock = None
             return False
-
+    # Sử dụng khóa ở đa luồng để đảm bảo việc gửi nhận của cùng 1 đoạn tin được thông suốt
+    # Khóa chỉ sử dụng cho các worker cần gửi lệnh lên trên socket
+    # Đối với các luồng giao diện (ở đây ta chỉ có đúng 1 luồng) thì không cần chờ đợi 
     def send_command(self, raw_cmd: str) -> str:
         """Gửi một dòng UTF-8 và chờ một dòng phản hồi trên cùng socket.
 
@@ -61,6 +86,7 @@ class NetworkClient:
         line, self._recv_buffer = self._recv_buffer.split(b"\n", 1)
         decoded = line.decode("utf-8").rstrip("\r")
         print(f"[Server -> Client] {decoded}", flush=True)
+        self._log("RECV", decoded)
         return decoded
 
     def _send_command_locked(self, raw_cmd: str) -> str:
@@ -71,16 +97,15 @@ class NetworkClient:
 
         try:
             message = raw_cmd.strip() + "\n"
-            print(f"[Client -> Server] {message.strip()}", flush=True)
-            self.sock.sendall(message.encode("utf-8"))  # chuyển chuỗi chữ sang dãy byte
-
-            # 2. Nhận dòng phản hồi từ Server
+            self._log("SEND", raw_cmd.strip())
+            self.sock.sendall(message.encode("utf-8"))
             return self._read_line_locked()
         except socket.timeout:
+            self._log("ERROR", "TIMEOUT")
             self.close()
             return "ERR|TIMEOUT"  # Đã gửi chưa chắc chưa lưu; không tự gửi CREATE_ROOM lại.
         except Exception as e:
-            print(f"[Network] Lỗi nhận dữ liệu: {e}")
+            self._log("ERROR", f"RECV_FAIL {e}")
             self.close()
             return f"ERR|{str(e)}"
 
@@ -262,6 +287,7 @@ class NetworkClient:
             except Exception:
                 pass  # Đóng socket theo cách best-effort; vẫn xóa tham chiếu ở dòng sau.
             self.sock = None
+            self._log("CLOSE", "Socket closed")
 
     def create_room(self, name: str, room_type: str, visibility: str) -> dict:
         """Kiểm tra dữ liệu, gửi CREATE_ROOM và chuyển phản hồi thành dictionary.
