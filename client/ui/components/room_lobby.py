@@ -575,14 +575,6 @@ class RoomLobby(QWidget):
             btn_hist.clicked.connect(lambda checked=False, sid=session["session_id"]: self._view_history(sid))
             self.history_buttons.append(btn_hist)
             row.addWidget(btn_hist)
-        if attempt and attempt.get("status") == "submitted":
-            btn_rev = TableActionButton("Xem lại bài")
-            btn_rev.setStyleSheet(sec_style)
-            btn_rev.setEnabled(self.access_ok and self.worker is None)
-            btn_rev.clicked.connect(
-                lambda checked=False, aid=attempt["attempt_id"]: self._request("review", (aid,))
-            )
-            row.addWidget(btn_rev)
         row.addWidget(btn)
         return card
 

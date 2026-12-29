@@ -2,10 +2,10 @@
 from ui.components.room_appearance import apply_room_theme
 from datetime import datetime
 from PyQt6.QtCore import Qt, QSize, QTimer, QThread, pyqtSignal
-from PyQt6.QtGui import QPixmap
+from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QPushButton, QScrollArea,
-    QFrame, QButtonGroup, QSizePolicy, QLineEdit, QMessageBox,
+    QFrame, QButtonGroup, QSizePolicy, QLineEdit, QMessageBox, QLayout,
 )
 from ui.theme import PRIMARY
 from workers.room_lobby_worker import RoomLobbyWorker
@@ -70,6 +70,42 @@ class AnswerOption(QPushButton):
     def minimumSizeHint(self):
         """Cho phép thu hẹp chiều rộng nhưng giữ chiều cao tối thiểu để bấm chọn."""
         return QSize(0, 84)
+
+
+class QuestionNumberGrid(QWidget):
+    """Tự xuống hàng theo chiều rộng viewport, không tạo thanh cuộn ngang."""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setSpacing(8)
+        self.grid.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        self.grid.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setMinimumWidth(0)
+        self._columns = 0
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.reflow()
+
+    def reflow(self):
+        columns = max(1, min(4, (self.width() + 8) // 50))
+        if columns == self._columns:
+            return
+        buttons = []
+        while self.grid.count():
+            buttons.append(self.grid.takeAt(0).widget())
+        self._columns = columns
+        for index, button in enumerate(buttons):
+            self.grid.addWidget(button, index // columns, index % columns)
+        rows = (len(buttons) + columns - 1) // columns
+        self.setMinimumHeight(max(0, rows * 50 - 8))
+
+    def add_question(self, button):
+        self.grid.addWidget(button)
+        self._columns = 0
+        self.reflow()
 
 
 class SessionQuestions(QWidget):
@@ -146,22 +182,55 @@ class SessionQuestions(QWidget):
 
         self.navigator = QFrame()
         self.navigator.setObjectName("questionNavigator")
-        self.navigator.setFixedWidth(224)
+        self.navigator.setFixedWidth(240)
         self.navigator.setStyleSheet("QFrame#questionNavigator { background: white; border: 1px solid #e2e8f0; border-radius: 12px; }")
         sidebar = QVBoxLayout(self.navigator)
-        sidebar.addWidget(QLabel("Danh sách câu hỏi"))
-        self.progress = QLabel()
-        sidebar.addWidget(self.progress)
+        sidebar.setContentsMargins(16, 18, 16, 16)
+        sidebar.setSpacing(16)
+        navigation_header = QHBoxLayout()
+        navigation_header.setSpacing(8)
+        navigation_title = QLabel("Câu hỏi")
+        navigation_title.setStyleSheet("font-size: 15px; font-weight: 700; color: #1e3c72;")
+        navigation_header.addWidget(navigation_title)
+        navigation_header.addStretch()
+        progress_badge = QFrame()
+        progress_badge.setStyleSheet("QFrame { background: #eff6ff; border: none; border-radius: 8px; }")
+        progress_row = QHBoxLayout(progress_badge)
+        progress_row.setContentsMargins(8, 5, 8, 5)
+        progress_row.setSpacing(5)
+        progress_icon = QLabel()
+        progress_icon.setFixedSize(20, 20)
+        # Vẽ icon dấu tích để hiển thị ổn định trên macOS, không phụ thuộc font emoji.
+        ratio = self.devicePixelRatioF()
+        pixmap = QPixmap(round(20 * ratio), round(20 * ratio))
+        pixmap.setDevicePixelRatio(ratio)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen = QPen(QColor("#1e3c72"), 1.7)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        painter.drawEllipse(2, 2, 16, 16)
+        painter.drawLine(6, 10, 9, 13)
+        painter.drawLine(9, 13, 14, 7)
+        painter.end()
+        progress_icon.setPixmap(pixmap)
+        self.progress = QLabel("0/0")
+        self.progress.setStyleSheet("color: #1e3c72; font-size: 13px; font-weight: 600; padding: 0; background: transparent;")
+        progress_row.addWidget(progress_icon)
+        progress_row.addWidget(self.progress)
+        navigation_header.addWidget(progress_badge)
+        sidebar.addLayout(navigation_header)
         number_scroll = QScrollArea()
         number_scroll.setWidgetResizable(True)
-        numbers = QWidget()
-        self.number_grid = QGridLayout(numbers)
-        self.number_grid.setAlignment(Qt.AlignmentFlag.AlignTop)
-        number_scroll.setWidget(numbers)
+        number_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        number_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        number_scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: white; border: none; }")
+        self.numbers = QuestionNumberGrid()
+        self.number_grid = self.numbers.grid
+        number_scroll.setWidget(self.numbers)
         sidebar.addWidget(number_scroll, 1)
-        legend = QLabel("Trắng: chưa trả lời\nXanh dương: đã trả lời")
-        legend.setWordWrap(True)
-        sidebar.addWidget(legend)
         body.addWidget(self.navigator)
         layout.addLayout(body, 1)
 
@@ -198,7 +267,7 @@ class SessionQuestions(QWidget):
             if item.widget() is not None:
                 item.widget().deleteLater()
 
-        self.progress.setText(f"Đã trả lời: 0/{len(attempt['questions'])}")
+        self.progress.setText(f"0/{len(attempt['questions'])}")
         deadline_txt = (
             f"Hạn làm bài (giờ server): {attempt['deadline']}"
             if attempt.get("deadline")
@@ -224,7 +293,7 @@ class SessionQuestions(QWidget):
             number_button.clicked.connect(
                 lambda checked=False, target=card: self.scroll.ensureWidgetVisible(target, 0, 16))
             self.question_buttons[number] = number_button
-            self.number_grid.addWidget(number_button, (number - 1) // 4, (number - 1) % 4)
+            self.numbers.add_question(number_button)
             self._mark_answered(number, False)
 
             card_layout = QVBoxLayout(card)
@@ -406,7 +475,8 @@ class SessionQuestions(QWidget):
         self.question_buttons[number].setStyleSheet(
             f"QPushButton {{ background: {background}; color: {color}; "
             "border: 1px solid #b8c6da; border-radius: 6px; padding: 0; }")
-        self.progress.setText(f"Đã trả lời: {len(self.answered)}/{len(self.attempt['questions'])}")
+        self.progress.setText(f"{len(self.answered)}/{len(self.attempt['questions'])}")
+        self.progress.setToolTip(f"Đã trả lời {len(self.answered)} trên {len(self.attempt['questions'])} câu")
 
     def _answer_payload(self, number):
         """Chụp nội dung hiện tại để worker không truy cập widget ở luồng phụ."""
