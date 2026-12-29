@@ -12,6 +12,7 @@ void handleListRooms(sqlite3 *db, int user_id, const char *role, char *resp, siz
         snprintf(resp, resp_size, "ERR|PERMISSION_DENIED");
         return;
     }
+    // Thống kê kết quả thi các phòng theo từng kíp thi mà phòng đó đang có
     const char *sql = "select r.room_code, r.room_name, c.course_id, c.course_name, s.session_id, s.session_name, "
                     "count(a.attempt_id), avg(a.score), max(a.score), min(a.score) "
                     "from exam_rooms r join sessions s on r.room_id = s.room_id join exams e on e.exam_id = s.exam_id join courses c on c.course_id = e.course_id "

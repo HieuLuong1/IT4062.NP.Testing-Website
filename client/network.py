@@ -496,6 +496,32 @@ class NetworkClient:
             return {"success": True, "rooms": rooms}
         return {"success": False, "message": self._map_error(parts, "Không thể tải danh sách phòng thi.")}
 
+    def list_result_room(self, room_code: str) -> dict:
+        if not self.sock:
+            return {"success": False, "message": "Kết nối đã đóng. Vui lòng đăng nhập lại."}
+        response = self.send_command(f"LIST_RESULT_ROOM|{room_code}")
+        parts = response.split("|")
+        if len(parts) >= 3 and parts[0] == "OK" and parts[1] == "RESULT_ROOM":
+            records = []
+            for item in parts[2].split(";"):
+                if not item:
+                    continue
+                cols = item.split("~")
+                if len(cols) >= 9:
+                    records.append({
+                        "session_id": int(cols[0]) if cols[0].isdigit() else 0,
+                        "session_name": cols[1],
+                        "user_id": int(cols[2]) if cols[2].isdigit() else 0,
+                        "fullname": cols[3],
+                        "email": cols[4],
+                        "status": cols[5],
+                        "score": float(cols[6]),
+                        "violation_count": int(cols[7]) if cols[7].isdigit() else 0,
+                        "submit_at": cols[8],
+                    })
+            return {"success": True, "records": records}
+        return {"success": False, "message": self._map_error(parts, "Không thể tải kết quả phòng thi.")}
+        
     def export_room_detail(self, room_code: str, auto_save: bool = True, out_dir: str = ".") -> dict:
         room_code = (room_code or "").strip()
         if not room_code or self._has_control_or_delim(room_code):

@@ -14,16 +14,21 @@ from ui.components.teacher_rooms import TeacherRooms
 from ui.components.question_bank_panel import QuestionBankPanel
 from ui.components.exam_session_panel import ExamSessionPanel
 from workers.create_room_worker import CreateRoomWorker
-from workers.stats_worker import LoadRoomsStatsWorker, LoadRoomDetailWorker
+from workers.stats_worker import (
+    LoadRoomsStatsWorker,
+    LoadRoomResultWorker,
+    ExportRoomDetailWorker,
+)
 
 
 class TeacherView(QWidget):
     def __init__(self, network, parent=None, auto_load=True):
         super().__init__(parent)
         self.network = network
-        self.worker = None          # Giữ luồng phụ tạo phòng (None = chưa có yêu cầu nào đang chạy)
+        self.worker = None
         self.rooms_worker = None
         self.detail_worker = None
+        self.export_worker = None
         self.current_detail = None
 
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -66,10 +71,8 @@ class TeacherView(QWidget):
         scroll.setWidget(content)
         create_layout.addWidget(scroll, 1)
 
-        # ==================
-        # Khởi tạo form tạo phòng và nối "chuông báo" create_requested -> hàm _create_room
         self.form = RoomForm()
-        self.form.create_requested.connect(self._create_room)  # Bấm nút "Tạo phòng" trong RoomForm -> chạy _create_room()
+        self.form.create_requested.connect(self._create_room)
         content_layout.addWidget(self.form)
         content_layout.addStretch()
 
@@ -83,8 +86,8 @@ class TeacherView(QWidget):
         self.tabs.addTab(self.question_bank, "Ngân hàng câu hỏi")
         self.exam_sessions = ExamSessionPanel(network)
         self.tabs.addTab(self.exam_sessions, "Đề thi && Ca thi")
-        self.tabs.currentChanged.connect(self._on_tab_changed) # Kết nối khi bấm vào các nút trên
-        # Chỉ nối điều hướng vào các widget/API sẵn có của hai tab.
+        self.tabs.currentChanged.connect(self._on_tab_changed)
+
         self._pending_session_room = None
         self._pending_stats_code = None
         self._stats_waiting_worker = None
@@ -106,7 +109,7 @@ class TeacherView(QWidget):
 
         self.room_combo = QComboBox()
         self.room_combo.setMinimumWidth(340)
-        self.room_combo.currentIndexChanged.connect(self._on_room_selected) # Gọi đến hàm on_room_selected
+        self.room_combo.currentIndexChanged.connect(self._on_room_selected)
         top_bar.addWidget(self.room_combo)
 
         top_bar.addWidget(QLabel("Lọc ca thi:"))
@@ -145,7 +148,7 @@ class TeacherView(QWidget):
 
         self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels([
-            "Ca thi", "Họ tên", "Email", "Số câu đúng", "Điểm", "Vi phạm", "Trạng thái"])
+            "Ca thi", "Họ tên", "Email", "Thời gian nộp", "Điểm", "Vi phạm", "Trạng thái"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         body.addWidget(self.table, 3)
@@ -195,7 +198,10 @@ class TeacherView(QWidget):
                 if code in seen_codes:
                     continue
                 seen_codes.add(code)
-                self.room_combo.addItem(f"{code} - {r['room_name']}", r)
+                self.room_combo.addItem(
+                    f"{code} - {r['room_name']} ({r['submitted_count']} bài | TB: {r['avg_score']:.2f})",
+                    r,
+                )
         else:
             QMessageBox.warning(self, "Thông báo", res.get("message", "Không tải được danh sách phòng."))
         self.room_combo.blockSignals(False)
@@ -206,8 +212,8 @@ class TeacherView(QWidget):
         room_data = self.room_combo.itemData(index)
         if not room_data or self.network is None or self.detail_worker is not None:
             return
-        self.detail_worker = LoadRoomDetailWorker(self.network, room_data["room_code"], self) # Với mã code truyền vào, ta gọi đến hàm network để gửi tin nhắn
-        self.detail_worker.completed.connect(self._on_room_detail_loaded) 
+        self.detail_worker = LoadRoomResultWorker(self.network, room_data["room_code"], self)
+        self.detail_worker.completed.connect(self._on_room_detail_loaded)
         self.detail_worker.finished.connect(self._clear_detail_worker)
         self.detail_worker.start()
 
@@ -219,7 +225,6 @@ class TeacherView(QWidget):
         self.current_detail = res
         records = res.get("records", [])
 
-        # Nạp danh sách ca thi duy nhất vào dropdown lọc
         self.session_combo.blockSignals(True)
         self.session_combo.clear()
         self.session_combo.addItem("Tất cả các ca", None)
@@ -256,20 +261,28 @@ class TeacherView(QWidget):
             self.table.setItem(row_idx, 0, QTableWidgetItem(rec["session_name"]))
             self.table.setItem(row_idx, 1, QTableWidgetItem(rec["fullname"]))
             self.table.setItem(row_idx, 2, QTableWidgetItem(rec["email"]))
-            self.table.setItem(row_idx, 3, QTableWidgetItem(f"{rec['correct_count']}/{rec['question_count']}"))
+            self.table.setItem(row_idx, 3, QTableWidgetItem(rec["submit_at"]))
             self.table.setItem(row_idx, 4, QTableWidgetItem(f"{rec['score']:.2f}"))
             self.table.setItem(row_idx, 5, QTableWidgetItem(str(rec["violation_count"])))
             self.table.setItem(row_idx, 6, QTableWidgetItem(rec["status"]))
             if rec["status"] == "submitted":
                 submitted_scores.append(rec["score"])
 
-        if submitted_scores:
+        room_data = self.room_combo.currentData()
+        if selected_key is None and room_data:
+            self.lbl_summary.setText(
+                f"Đã nộp: {room_data['submitted_count']}/{len(records)} lượt   |   "
+                f"Điểm TB: {room_data['avg_score']:.2f}   |   "
+                f"Cao nhất: {room_data['max_score']:.2f}   |   "
+                f"Thấp nhất: {room_data['min_score']:.2f}"
+            )
+        elif submitted_scores:
             avg_s = sum(submitted_scores) / len(submitted_scores)
-            max_s = max(submitted_scores)
-            min_s = min(submitted_scores)
             self.lbl_summary.setText(
                 f"Đã nộp: {len(submitted_scores)}/{len(records)} lượt   |   "
-                f"Điểm TB: {avg_s:.2f}   |   Cao nhất: {max_s:.2f}   |   Thấp nhất: {min_s:.2f}"
+                f"Điểm TB: {avg_s:.2f}   |   "
+                f"Cao nhất: {max(submitted_scores):.2f}   |   "
+                f"Thấp nhất: {min(submitted_scores):.2f}"
             )
         else:
             self.lbl_summary.setText(f"Tổng lượt thi: {len(records)} (Chưa có bài nộp)")
@@ -309,23 +322,34 @@ class TeacherView(QWidget):
         self.canvas.draw()
 
     def _export_csv(self):
-        if not self.current_detail:
-            QMessageBox.information(self, "Thông báo", "Chưa có dữ liệu phòng thi để xuất.")
-            return
         room_data = self.room_combo.currentData()
-        room_code = room_data["room_code"] if room_data else "phong_thi"
-
+        if not room_data or self.network is None or self.export_worker is not None:
+            QMessageBox.information(self, "Thông báo", "Chưa có phòng thi để xuất.")
+            return
+        room_code = room_data["room_code"]
         default_path = os.path.join(os.path.expanduser("~"), "Downloads", f"{room_code}_ket_qua.csv")
         path, _ = QFileDialog.getSaveFileName(
             self, "Lưu báo cáo kết quả thi", default_path, "CSV Files (*.csv)"
         )
         if not path:
             return
+        self.btn_export_csv.setEnabled(False)
+        self.export_worker = ExportRoomDetailWorker(self.network, room_code, path, self)
+        self.export_worker.completed.connect(self._on_export_done)
+        self.export_worker.finished.connect(self._clear_export_worker)
+        self.export_worker.start()
 
-        max_q = self.current_detail.get("max_question_count", 0)
-        records = self.current_detail.get("records", [])
-        self.network.save_room_detail_csv(path, max_q, records)
-        QMessageBox.information(self, "Thành công", f"Đã xuất báo cáo CSV tại:\n{path}")
+    def _on_export_done(self, res: dict):
+        if res.get("success"):
+            QMessageBox.information(self, "Thành công", f"Đã xuất báo cáo CSV tại:\n{res['path']}")
+        else:
+            QMessageBox.warning(self, "Lỗi", res.get("message", "Không thể xuất file CSV."))
+
+    def _clear_export_worker(self):
+        if self.export_worker is not None:
+            self.export_worker.deleteLater()
+            self.export_worker = None
+        self.btn_export_csv.setEnabled(True)
 
     def _export_chart_png(self):
         room_data = self.room_combo.currentData()
@@ -351,7 +375,6 @@ class TeacherView(QWidget):
             self.detail_worker = None
 
     def _navigate_create_session(self, room_id):
-        """Mở tab của Hiển và chọn phòng bằng ID; giữ nguyên luồng tạo/mở kíp."""
         self._pending_session_room = room_id
         self.exam_sessions._switch_page(1)
         self.tabs.setCurrentWidget(self.exam_sessions)
@@ -359,7 +382,6 @@ class TeacherView(QWidget):
         self.exam_sessions.txt_session_name.setFocus()
 
     def _select_session_room(self):
-        """Chờ dropdown tải xong; không chọn theo tên vì tên phòng có thể trùng."""
         if self._pending_session_room is None:
             return
         if self.tabs.currentWidget() is not self.exam_sessions:
@@ -372,7 +394,6 @@ class TeacherView(QWidget):
             self._pending_session_room = None
 
     def _navigate_room_stats(self, room_code):
-        """Đi đến thống kê của phòng; các hàm tải/chấm/xuất của Hiếu giữ nguyên."""
         self._pending_stats_code = room_code
         self.tabs.setCurrentWidget(self.tab_stats)
         if self.rooms_worker is None:
@@ -380,7 +401,6 @@ class TeacherView(QWidget):
         self._select_stats_room()
 
     def _select_stats_room(self):
-        """Đợi yêu cầu cũ dọn xong rồi chọn phòng, tránh bỏ qua vì detail_worker bận."""
         if self._pending_stats_code is None:
             return
         if self.tabs.currentWidget() is not self.tab_stats:
@@ -391,7 +411,6 @@ class TeacherView(QWidget):
             if self._stats_waiting_worker is not worker:
                 self._stats_waiting_worker = worker
                 worker.finished.connect(self._resume_stats_navigation)
-            # Worker có thể vừa phát finished trước khi nối signal điều hướng.
             if worker.isFinished():
                 QTimer.singleShot(0, self._select_stats_room)
             return
@@ -400,7 +419,6 @@ class TeacherView(QWidget):
         for index in range(self.room_combo.count()):
             data = self.room_combo.itemData(index)
             if data and data.get("room_code") == code:
-                # Đổi lựa chọn gọi đúng handler hiện có; dữ liệu vừa được tải lại ở trên.
                 if self.room_combo.currentIndex() == index:
                     self._on_room_selected(index)
                 else:
@@ -410,11 +428,9 @@ class TeacherView(QWidget):
 
     def _resume_stats_navigation(self):
         self._stats_waiting_worker = None
-        # Các callback dọn worker hiện có chạy xong trước lượt điều hướng tiếp theo.
         QTimer.singleShot(0, self._select_stats_room)
 
     def _create_room(self):
-        """Chụp form và gửi yêu cầu tạo phòng ở luồng phụ."""
         if self.worker is not None:
             return
         if self.network is None:
@@ -428,11 +444,9 @@ class TeacherView(QWidget):
         self.worker.start()
 
     def _show_result(self, result):
-        """Form lo hiển thị; view chỉ chuyển kết quả và cấu hình đã gửi."""
         self.form.show_result(result, self._room_values)
 
     def _finish_request(self):
-        """Dọn worker rồi mở form và cập nhật danh sách phòng."""
         self.worker.deleteLater()
         self.worker = None
         self.form.set_busy(False)
@@ -443,8 +457,10 @@ class TeacherView(QWidget):
         self.question_bank.wait_for_request()
         self.exam_sessions.wait_for_request()
         if self.worker is not None:
-            self.worker.wait()  # Chờ luồng phụ tạo phòng chạy xong trước khi đóng view
+            self.worker.wait()
         if self.rooms_worker is not None:
             self.rooms_worker.wait()
         if self.detail_worker is not None:
             self.detail_worker.wait()
+        if self.export_worker is not None:
+            self.export_worker.wait()
