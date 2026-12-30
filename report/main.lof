@@ -1,0 +1,29 @@
+\babel@toc {vietnamese}{}\relax 
+\addvspace {10\p@ }
+\contentsline {figure}{\numberline {1.1}{\ignorespaces Sơ đồ Use Case tổng quát của hệ thống SOICTest.\relax }}{7}{figure.caption.11}%
+\contentsline {figure}{\numberline {1.2}{\ignorespaces Phân rã Use Case cho tác nhân Quản trị viên (Admin).\relax }}{7}{figure.caption.12}%
+\contentsline {figure}{\numberline {1.3}{\ignorespaces Phân rã Use Case cho tác nhân Giảng viên.\relax }}{8}{figure.caption.13}%
+\contentsline {figure}{\numberline {1.4}{\ignorespaces Phân rã Use Case cho tác nhân Sinh viên.\relax }}{8}{figure.caption.14}%
+\addvspace {10\p@ }
+\contentsline {figure}{\numberline {2.1}{\ignorespaces Kiến trúc tổng quan hệ thống SOICTest ở mức khái niệm.\relax }}{13}{figure.caption.21}%
+\contentsline {figure}{\numberline {2.2}{\ignorespaces Kiến trúc thành phần nội bộ Client (Python/PyQt6) và Server (C11/POSIX Socket/SQLite3).\relax }}{14}{figure.caption.22}%
+\contentsline {figure}{\numberline {2.3}{\ignorespaces Cơ chế đóng gói bản tin TCP: Text Framing theo \texttt {\textbackslash n} và chuyển sang \texttt {binaryMode} khi truyền ảnh.\relax }}{17}{figure.caption.24}%
+\contentsline {figure}{\numberline {2.4}{\ignorespaces Cấu trúc 4 dạng bản tin tầng ứng dụng thực tế trên nền giao thức TCP của SOICTest.\relax }}{18}{figure.caption.25}%
+\contentsline {figure}{\numberline {2.5}{\ignorespaces Sơ đồ tuần tự luồng Đăng ký, Duyệt tài khoản, Đăng nhập chặn đa thiết bị và Khóa/kick trực tuyến.\relax }}{21}{figure.caption.27}%
+\contentsline {figure}{\numberline {2.6}{\ignorespaces Sơ đồ tuần tự luồng Tạo câu hỏi và truyền ảnh nhị phân qua TCP (\texttt {UPLOAD\_\allowbreak {}IMAGE} / \texttt {GET\_\allowbreak {}IMAGE}).\relax }}{22}{figure.caption.28}%
+\contentsline {figure}{\numberline {2.7}{\ignorespaces Sơ đồ tuần tự luồng Tạo phòng thi, tham gia bằng mã mời, mở ca và giám sát tiến độ trực tuyến.\relax }}{22}{figure.caption.29}%
+\contentsline {figure}{\numberline {2.8}{\ignorespaces Sơ đồ tuần tự luồng Bắt đầu bài thi, Lưu đáp án tức thì, Nộp bài và Xem lại bản chụp luyện tập.\relax }}{23}{figure.caption.30}%
+\contentsline {figure}{\numberline {2.9}{\ignorespaces Biểu đồ hoạt động thuật toán bốc câu hỏi ngẫu nhiên 3 bước trong một Transaction SQLite.\relax }}{24}{figure.caption.31}%
+\contentsline {figure}{\numberline {2.10}{\ignorespaces Máy trạng thái vòng đời ca thi (\texttt {sessions.status}).\relax }}{24}{figure.caption.32}%
+\addvspace {10\p@ }
+\contentsline {figure}{\numberline {3.1}{\ignorespaces Sơ đồ quan hệ thực thể (ERD) đầy đủ của hệ thống SOICTest (17 bảng gốc + \texttt {practice\_\allowbreak {}reviews}).\relax }}{26}{figure.caption.33}%
+\addvspace {10\p@ }
+\contentsline {figure}{\numberline {4.1}{\ignorespaces Giao diện Xác thực và Quản trị tài khoản.\relax }}{35}{figure.caption.40}%
+\contentsline {figure}{\numberline {4.2}{\ignorespaces Giao diện Ngân hàng câu hỏi theo thẻ môn học và dãy lọc chương (Giảng viên).\relax }}{36}{figure.caption.41}%
+\contentsline {figure}{\numberline {4.3}{\ignorespaces Giao diện Tạo đề thi với tùy chọn phân bổ độ khó và chia đều chương (Giảng viên).\relax }}{36}{figure.caption.42}%
+\contentsline {figure}{\numberline {4.4}{\ignorespaces Giao diện Xem lại bài luyện tập và Thống kê kết quả.\relax }}{37}{figure.caption.43}%
+\addvspace {10\p@ }
+\contentsline {figure}{\numberline {5.1}{\ignorespaces Độ trễ phản hồi (Avg, P95, Max) và băng thông phục vụ thực đo của máy chủ từ 10 đến 500 client đồng thời.\relax }}{41}{figure.caption.46}%
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }

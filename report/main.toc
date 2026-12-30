@@ -1,0 +1,83 @@
+\babel@toc {vietnamese}{}\relax 
+\contentsline {chapter}{LỜI CẢM ƠN}{i}{chapter*.1}%
+\contentsline {chapter}{TÓM TẮT NỘI DUNG}{ii}{chapter*.2}%
+\contentsline {chapter}{DANH MỤC THUẬT NGỮ VÀ TỪ VIẾT TẮT}{iii}{chapter*.3}%
+\contentsline {chapter}{MỞ ĐẦU}{1}{chapter*.8}%
+\contentsline {section}{Bối cảnh và lý do chọn đề tài}{1}{section*.9}%
+\contentsline {section}{Mục tiêu và phạm vi đề tài}{1}{section*.9}%
+\contentsline {section}{Cấu trúc báo cáo}{2}{Item.4}%
+\contentsline {section}{Phân công nhiệm vụ thành viên}{2}{Item.4}%
+\contentsline {chapter}{\numberline {1}Phân tích bài toán và đặc tả yêu cầu}{4}{chapter.1}%
+\contentsline {section}{\numberline {1.1}Mô tả bài toán và các tác nhân}{4}{section.1.1}%
+\contentsline {section}{\numberline {1.2}Mô tả nghiệp vụ hệ thống}{4}{section.1.2}%
+\contentsline {subsection}{\numberline {1.2.1}Đăng ký, xét duyệt tài khoản và kiểm soát phiên}{5}{subsection.1.2.1}%
+\contentsline {subsection}{\numberline {1.2.2}Quản lý môn học, chương học và ngân hàng câu hỏi}{5}{subsection.1.2.2}%
+\contentsline {subsection}{\numberline {1.2.3}Thiết kế đề thi, phòng thi và vận hành ca thi}{5}{subsection.1.2.3}%
+\contentsline {subsection}{\numberline {1.2.4}Tổ chức làm bài, giám sát, chấm điểm và xem lại kết quả}{6}{subsection.1.2.4}%
+\contentsline {section}{\numberline {1.3}Biểu đồ Use Case và đặc tả chức năng}{6}{section.1.3}%
+\contentsline {subsection}{\numberline {1.3.1}Tổng hợp danh sách Use Case theo tác nhân}{6}{subsection.1.3.1}%
+\contentsline {subsection}{\numberline {1.3.2}Đặc tả chi tiết các Use Case cốt lõi}{6}{subsection.1.3.2}%
+\contentsline {section}{\numberline {1.4}Yêu cầu phi chức năng}{12}{section.1.4}%
+\contentsline {chapter}{\numberline {2}Thiết kế kiến trúc hệ thống và giao thức mạng}{13}{chapter.2}%
+\contentsline {section}{\numberline {2.1}Kiến trúc tổng quan hệ thống (mức khái niệm)}{13}{section.2.1}%
+\contentsline {section}{\numberline {2.2}Kiến trúc thành phần nội bộ (C4 Level 3)}{14}{section.2.2}%
+\contentsline {subsection}{\numberline {2.2.1}Phía máy khách (Python / PyQt6)}{14}{subsection.2.2.1}%
+\contentsline {subsection}{\numberline {2.2.2}Phía máy chủ (C11 / POSIX Socket / SQLite3)}{15}{subsection.2.2.2}%
+\contentsline {section}{\numberline {2.3}Cơ chế vào/ra socket đồng thời và đóng gói luồng byte TCP}{15}{section.2.3}%
+\contentsline {subsection}{\numberline {2.3.1}Cơ sở kỹ thuật nền tảng}{15}{subsection.2.3.1}%
+\contentsline {subsection}{\numberline {2.3.2}Lựa chọn mô hình đa kết nối bằng \texttt {poll()} non-blocking}{16}{subsection.2.3.2}%
+\contentsline {subsection}{\numberline {2.3.3}Xử lý hiện tượng dính gói/cắt gói và chế độ truyền nhị phân}{16}{subsection.2.3.3}%
+\contentsline {section}{\numberline {2.4}Đặc tả giao thức tầng ứng dụng}{17}{section.2.4}%
+\contentsline {subsection}{\numberline {2.4.1}Bốn dạng cấu trúc bản tin thực tế}{17}{subsection.2.4.1}%
+\contentsline {subsection}{\numberline {2.4.2}Danh mục các nhóm lệnh giao thức}{18}{subsection.2.4.2}%
+\contentsline {subsection}{\numberline {2.4.3}Quy ước mã lỗi và chiến lược xử lý lỗi hai tầng}{20}{subsection.2.4.3}%
+\contentsline {section}{\numberline {2.5}Sơ đồ tuần tự các luồng giao tiếp cốt lõi}{20}{section.2.5}%
+\contentsline {subsection}{\numberline {2.5.1}Xác thực, phê duyệt, chặn đa thiết bị và khóa trực tuyến}{20}{subsection.2.5.1}%
+\contentsline {subsection}{\numberline {2.5.2}Tạo câu hỏi và truyền ảnh nhị phân qua TCP}{21}{subsection.2.5.2}%
+\contentsline {subsection}{\numberline {2.5.3}Tạo phòng thi, tham gia bằng mã mời và giám sát trực tuyến}{21}{subsection.2.5.3}%
+\contentsline {subsection}{\numberline {2.5.4}Làm bài thi, lưu đáp án tức thì, nộp chấm và xem lại bản chụp}{21}{subsection.2.5.4}%
+\contentsline {section}{\numberline {2.6}Thuật toán bốc câu hỏi ngẫu nhiên và vòng đời ca thi}{23}{section.2.6}%
+\contentsline {subsection}{\numberline {2.6.1}Thuật toán bốc câu hỏi ngẫu nhiên 3 bước}{23}{subsection.2.6.1}%
+\contentsline {subsection}{\numberline {2.6.2}Máy trạng thái vòng đời ca thi}{24}{subsection.2.6.2}%
+\contentsline {chapter}{\numberline {3}Thiết kế cơ sở dữ liệu}{26}{chapter.3}%
+\contentsline {section}{\numberline {3.1}Sơ đồ quan hệ thực thể (ERD)}{26}{section.3.1}%
+\contentsline {section}{\numberline {3.2}Từ điển dữ liệu các bảng}{26}{section.3.2}%
+\contentsline {subsection}{\numberline {3.2.1}Cụm A: Tài khoản và phân quyền}{26}{subsection.3.2.1}%
+\contentsline {subsection}{\numberline {3.2.2}Cụm B: Môn học, ngân hàng câu hỏi và đề thi}{26}{subsection.3.2.2}%
+\contentsline {subsection}{\numberline {3.2.3}Cụm C: Phòng thi, ca thi và ghi danh}{28}{subsection.3.2.3}%
+\contentsline {subsection}{\numberline {3.2.4}Cụm D: Lượt làm bài, đáp án và bản chụp luyện tập}{28}{subsection.3.2.4}%
+\contentsline {section}{\numberline {3.3}Ràng buộc toàn vẹn và cơ chế vận hành SQLite}{29}{section.3.3}%
+\contentsline {section}{\numberline {3.4}Chiến lược migration nâng cấp lược đồ an toàn}{29}{section.3.4}%
+\contentsline {chapter}{\numberline {4}Cài đặt hệ thống và giao diện}{30}{chapter.4}%
+\contentsline {section}{\numberline {4.1}Cấu trúc mã nguồn và công nghệ sử dụng}{30}{section.4.1}%
+\contentsline {section}{\numberline {4.2}Cài đặt các thành phần cốt lõi phía Server (C11)}{31}{section.4.2}%
+\contentsline {subsection}{\numberline {4.2.1}Vòng lặp sự kiện \texttt {poll()} và kiểm soát hết giờ (\texttt {main.c})}{31}{subsection.4.2.1}%
+\contentsline {subsection}{\numberline {4.2.2}Đóng gói dòng TCP và chuyển chế độ nhị phân (\texttt {net\_\allowbreak {}io.c})}{32}{subsection.4.2.2}%
+\contentsline {subsection}{\numberline {4.2.3}Chặn đăng nhập trùng và cưỡng chế ngắt kết nối (\texttt {auth.c})}{33}{subsection.4.2.3}%
+\contentsline {subsection}{\numberline {4.2.4}Thuật toán bốc câu hỏi ngẫu nhiên 3 bước (\texttt {exam\_\allowbreak {}session.c})}{33}{subsection.4.2.4}%
+\contentsline {section}{\numberline {4.3}Cài đặt cơ chế bất đồng bộ phía Client (\texttt {QThread Worker})}{34}{section.4.3}%
+\contentsline {section}{\numberline {4.4}Giao diện người dùng theo vai trò}{35}{section.4.4}%
+\contentsline {section}{\numberline {4.5}Tổng hợp nhiệm vụ theo từng thành viên}{37}{section.4.5}%
+\contentsline {subsection}{\numberline {4.5.1}Lương Quý Hiếu (20235711)}{37}{subsection.4.5.1}%
+\contentsline {subsection}{\numberline {4.5.2}Trần Minh Hiển (20235706)}{37}{subsection.4.5.2}%
+\contentsline {subsection}{\numberline {4.5.3}Nguyễn Xuân Hưng (20235742)}{38}{subsection.4.5.3}%
+\contentsline {chapter}{\numberline {5}Kiểm thử và đánh giá hiệu năng}{39}{chapter.5}%
+\contentsline {section}{\numberline {5.1}Môi trường và phương pháp kiểm thử}{39}{section.5.1}%
+\contentsline {section}{\numberline {5.2}Kiểm thử chức năng và giao thức mạng}{39}{section.5.2}%
+\contentsline {subsection}{\numberline {5.2.1}Kết quả bộ kiểm thử tích hợp tự động}{39}{subsection.5.2.1}%
+\contentsline {subsection}{\numberline {5.2.2}Kiểm thử tương tác thực tế qua mạng LAN}{39}{subsection.5.2.2}%
+\contentsline {section}{\numberline {5.3}Đánh giá hiệu năng chịu tải đồng thời}{41}{section.5.3}%
+\contentsline {subsection}{\numberline {5.3.1}Phân tích kết quả thực đo}{41}{subsection.5.3.1}%
+\contentsline {chapter}{\numberline {6}Các bài toán kỹ thuật và giải pháp nổi bật}{43}{chapter.6}%
+\contentsline {section}{\numberline {6.1}Đóng khung đa chế độ (\texttt {\textbackslash n} + \texttt {binaryMode}) trên cùng kết nối TCP}{43}{section.6.1}%
+\contentsline {section}{\numberline {6.2}Kiểm soát phiên đơn thiết bị và khóa trực tuyến không cần \textit {mutex}}{43}{section.6.2}%
+\contentsline {section}{\numberline {6.3}Bảo đảm tính nguyên tử khi bốc đề ngẫu nhiên 3 bước đồng loạt}{44}{section.6.3}%
+\contentsline {section}{\numberline {6.4}Bản chụp bất biến \texttt {practice\_\allowbreak {}reviews} và migration tái tạo bảng an toàn}{44}{section.6.4}%
+\contentsline {chapter}{\numberline {7}Kết luận và hướng phát triển}{45}{chapter.7}%
+\contentsline {section}{\numberline {7.1}Kết quả đạt được}{45}{section.7.1}%
+\contentsline {section}{\numberline {7.2}Hạn chế còn tồn tại}{45}{section.7.2}%
+\contentsline {section}{\numberline {7.3}Hướng phát triển}{46}{section.7.3}%
+\contentsline {chapter}{TÀI LIỆU THAM KHẢO}{47}{section*.48}%
+\contentsline {chapter}{\numberline {A}Bảng đối chiếu tiêu chí và hướng dẫn vận hành}{48}{appendix.A}%
+\contentsline {section}{\numberline {A.1}Bảng ánh xạ tiêu chí học phần IT4062 (theo bảng phân công)}{48}{section.A.1}%
+\contentsline {section}{\numberline {A.2}Hướng dẫn biên dịch, khởi chạy và tái lập kiểm thử}{48}{section.A.2}%
