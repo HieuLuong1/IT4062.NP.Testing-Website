@@ -274,6 +274,7 @@ void protocolDispatch(ClientSession *client, const char *line, char *resp, size_
             snprintf(resp, resp_size, "ERR|INVALID_IMAGE_SIZE");
             return;
         }
+        // Đẩy toàn bộ nội dung còn tồn đọng trong client ra trước
         if (flushOut(client) < 0) {
             fclose(fp);
             snprintf(resp, resp_size, "ERR|SEND_FAILED");
@@ -287,6 +288,7 @@ void protocolDispatch(ClientSession *client, const char *line, char *resp, size_
         }
         char chunk[8192];
         size_t nread;
+        // Gửi đủ file thì kết thúc 
         while ((nread = fread(chunk, 1, sizeof(chunk), fp)) > 0) {
             if (sendAll(client->fd, chunk, nread) < 0) {
                 break;

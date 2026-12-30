@@ -4,6 +4,7 @@
 #include <strings.h>
 #include "exam_stats.h"
 #include "logger.h"
+#include "grade_hash.h"
 
 // Đầu ra là kết quả trung bình của các phòng thi 
 void handleListRooms(sqlite3 *db, int user_id, const char *role, char *resp, size_t resp_size){
@@ -150,7 +151,7 @@ void handleExportRoomDetail(sqlite3 *db, int user_id, const char *role, const ch
         int correctCount = 0;
         if (status && strcasecmp(status, "submitted") == 0 && questionCount > 0) {
             double rawCorrect = (score * (double)questionCount) / 10.0;
-            correctCount = (int)(rawCorrect);
+            correctCount = (int)(rawCorrect + 0.5);
             if (correctCount < 0) correctCount = 0;
             if (correctCount > questionCount) correctCount = questionCount;
         }
@@ -164,7 +165,7 @@ void handleExportRoomDetail(sqlite3 *db, int user_id, const char *role, const ch
                 sqlite3_bind_int(stAns, 1, attemptId);
                 int qIdx = 0;
                 while(sqlite3_step(stAns) == SQLITE_ROW){
-                    const char *ansTxt = (const char *)sqlite3_column_text(stAns, 2);
+                    const char *ansTxt = (const char *)sqlite3_column_text(stAns, 1);
                     char cleanAns[512] = {0};
                     snprintf(cleanAns, sizeof(cleanAns), "%s", ansTxt ? ansTxt : "No answer");
                     for(char *p = cleanAns; *p; p++){
@@ -184,7 +185,16 @@ void handleExportRoomDetail(sqlite3 *db, int user_id, const char *role, const ch
                 if(w > 0 && (size_t)w < sizeof(ansJoined) - aOff) aOff += (size_t)w;
             }
         }
-        int written = snprintf(resp + offset, resp_size - offset, "%s%d~%s~%d~%s~%s~%s~%d~%.2f~%d~%s~%s",
+        char verifyStatus[16] = "none";
+        if (attemptId > 0 && status && strcasecmp(status, "submitted") == 0) {
+            if (gradeHashVerify(db, attemptId, verifyStatus, sizeof(verifyStatus)) != 0) {
+                snprintf(verifyStatus, sizeof(verifyStatus), "error");
+            }
+        }
+        else if (attemptId > 0) {
+            snprintf(verifyStatus, sizeof(verifyStatus), "pending");
+        }
+        int written = snprintf(resp + offset, resp_size - offset, "%s%d~%s~%d~%s~%s~%s~%d~%.2f~%d~%s~%s~%s",
                                first ? "" : ";",
                                sessionId,
                                sessionName ? sessionName : "no",
@@ -196,7 +206,8 @@ void handleExportRoomDetail(sqlite3 *db, int user_id, const char *role, const ch
                                score,
                                violations,
                                submitAt ? submitAt : "no",
-                               ansJoined);
+                               ansJoined,
+                               verifyStatus);
         if(written < 0 || (size_t)written >= resp_size - offset) break;
         offset += (size_t)written;
         first = 0;

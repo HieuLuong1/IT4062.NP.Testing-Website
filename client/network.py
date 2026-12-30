@@ -541,6 +541,7 @@ class NetworkClient:
                     q_count = int(cols[2]) if cols[2].isdigit() else 0
                     max_q_count = max(max_q_count, q_count)
                     answers = [a.strip() for a in cols[10].split("^")] if cols[10] else []
+                    verify_status = cols[11].strip() if len(cols) >= 12 and cols[11].strip() else "none"
                     records.append({
                         "session_id": int(cols[0]) if cols[0].isdigit() else 0,
                         "session_name": cols[1],
@@ -553,6 +554,7 @@ class NetworkClient:
                         "violation_count": int(cols[8]) if cols[8].isdigit() else 0,
                         "submit_at": cols[9],
                         "answers": answers,
+                        "verify_status": verify_status,
                     })
 
             csv_path = ""
@@ -680,7 +682,7 @@ class NetworkClient:
             writer.writerow(["BẢNG 2: THỐNG KÊ ĐIỂM VÀ VI PHẠM"])
             writer.writerow([
                 "Ca thi", "Họ tên", "Email", "Số câu đúng", "Tổng số câu",
-                "Điểm", "Số lần vi phạm", "Trạng thái", "Thời gian nộp"
+                "Điểm", "Số lần vi phạm", "Trạng thái", "Thời gian nộp", "Toàn vẹn"
             ])
             for rec in records:
                 writer.writerow([
@@ -693,6 +695,7 @@ class NetworkClient:
                     rec["violation_count"],
                     rec["status"],
                     rec["submit_at"],
+                    rec.get("verify_status", "none"),
                 ])
 
     def _lobby_send(self, command):

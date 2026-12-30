@@ -167,3 +167,4 @@ CREATE TABLE IF NOT EXISTS special_events (
     FOREIGN KEY (attempt_id) REFERENCES attempts(attempt_id) ON DELETE CASCADE
 );
 
+ALTER TABLE attempts ADD COLUMN grade_hash TEXT;

@@ -6,6 +6,7 @@
 #include "exam_submit.h"
 #include "exam_session.h"
 #include "logger.h"
+#include "grade_hash.h"
 
 static void trimInPlace(char *str) {
     if(!str) return;
@@ -195,11 +196,38 @@ void handleSubmitExam(sqlite3 *db, int user_id, const char *role, int attempt_id
         return;
     }
     sqlite3_finalize(st);
+    // Phần này của Hưng thêm vào
     if (exam_session_capture_review(db, attempt_id) < 0) {
         sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
         snprintf(resp, resp_size, "ERR|DB_ERROR");
         return;
     }
+
+    // Phần này của Hiếu bổ sung tính năng băm đáp án
+    char gradeHex[100] = {0};
+    if(gradeHashCompute(db, attempt_id, gradeHex, sizeof(gradeHex)) != 0){
+        sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
+        snprintf(resp, resp_size, "ERR|DB_ERROR");
+        return;
+    }
+    // Cập nhật đáp án băm 
+    const char *sqlHash = "update attempts set grade_hash = ? where attempt_id = ?;";
+    sqlite3_stmt *stHash = NULL;
+    if (sqlite3_prepare_v2(db, sqlHash, -1, &stHash, NULL) != SQLITE_OK) {
+        sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
+        snprintf(resp, resp_size, "ERR|DB_ERROR");
+        return;
+    }
+    sqlite3_bind_text(stHash, 1, gradeHex, -1, SQLITE_STATIC);
+    sqlite3_bind_int(stHash, 2, attempt_id);
+    if (sqlite3_step(stHash) != SQLITE_DONE) {
+        sqlite3_finalize(stHash);
+        sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
+        snprintf(resp, resp_size, "ERR|DB_ERROR");
+        return;
+    }
+    sqlite3_finalize(stHash);
+    // Phần ban đầu
     sqlite3_exec(db, "COMMIT;", NULL, NULL, NULL);
     snprintf(resp, resp_size, "OK|SUBMIT_RESULT|%.2f|%d|%d", totalScore, correctCount, count);
     loggerWrite(LOG_INFO, "EXAM", -1, user_id, "SUBMIT_EXAM", "OK", "attempt = %d score = %.2f (%d/%d)", attempt_id, totalScore, correctCount, count);
